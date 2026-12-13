@@ -1,0 +1,7 @@
+{
+  "name": "site-blocker",
+  "version": "1.0.0",
+  "description": "Android website blocker for the Daily Routine app: a local VPN that only answers DNS lookups",
+  "main": "index.ts",
+  "private": true
+}
