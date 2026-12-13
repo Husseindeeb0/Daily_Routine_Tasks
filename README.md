@@ -1,56 +1,94 @@
-# Welcome to your Expo app 👋
+# Daily Routine
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+An Android app for your daily routine. Check off your tasks during the day, and they uncheck themselves when the day ends, so every morning starts fresh. Your history is kept, so you get streaks and statistics. It can also block distracting websites, on a schedule or with a daily time allowance.
 
-## Get started
+Everything runs on the phone. There is no server and no account: the data lives in a local SQLite database, and the app works offline.
 
-1. Install dependencies
+## Features
 
-   ```bash
-   npm install
-   ```
+**Today**
+- Tasks that repeat every day, on chosen weekdays, or once on a date (a one-off task stays on the list, marked overdue, until it's done).
+- Tap to check. A task can be counted, like "Drink water ×8": each tap adds one.
+- At the start of a new day every task is unchecked automatically. Nothing is deleted: each day's check marks are stored separately, which is what the streaks and charts are built from.
+- If you stay up late, the new day can start at 1–5 AM instead of midnight (Settings).
+- Long-press a task to edit, mark done, undo one, uncheck for today, archive or delete.
+- Categories with colors, an icon or emoji and a color per task, notes, and filter chips.
+- Optional reminder per task at a time you choose. A reminder doesn't ring if the task is already done.
+- Hide finished tasks, reorder tasks, archive and restore.
 
-2. Start the app
+**Stats**
+- Today's progress, perfect-day streak and best streak, 7 and 30 day completion rates.
+- This week's bars and a 12-week heatmap.
+- Per task: current and best streak, 30-day rate and total times done.
 
-   ```bash
-   npx expo start
-   ```
+**Focus (website blocking)**
+- A list of websites to block, each with its own mode:
+  - **Always** blocked.
+  - **Schedule**: blocked on chosen days between two times (overnight windows work).
+  - **Daily limit**: a number of minutes per day. You open the site for 5, 15 or 30 minutes at a time from the app; when the time is used up it stays blocked until tomorrow.
+- **Focus session**: blocks every site on the list for 25 minutes to 3 hours, and can't be bypassed with an unlock while it runs.
+- Blocked attempts per day and per site.
 
-In the output, you'll find options to open the app in a
+**Your data**
+- Export a backup file and restore it later (Settings).
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+## How the website blocker works
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+Android only lets one kind of app see every website a phone opens: a VPN. The blocker is a local VPN that carries nothing but DNS lookups, inside the phone. When the phone looks up a blocked site, the app answers "no such site", so it doesn't open, in any browser or app. Every other lookup goes to your normal DNS server unchanged, and the rest of your traffic doesn't go through the VPN at all. Nothing leaves the phone and nothing is logged except how many times each blocked site was stopped per day.
 
-## Get a fresh project
+Things to know:
+- Android asks for permission the first time you turn blocking on, and shows a key icon while it's active.
+- Only one VPN can run at a time. If you use another VPN, the blocker stops.
+- If **Private DNS** is set to a specific provider (Android Settings > Network > Private DNS), or Chrome's **Use secure DNS** is on with a custom provider, lookups skip the blocker. Set Private DNS to Off or Automatic.
+- A site that was open just before you blocked it can keep loading for a minute, because the browser remembers its address for a short while.
+- To keep the blocker on after a restart, turn on **Always-on VPN** for Daily Routine in Android's VPN settings (the Focus screen has a button for it).
 
-When you're ready, run:
+## Install the APK
 
-```bash
-npm run reset-project
+Every push to `main` and every pull request builds an APK with GitHub Actions.
+
+1. Open the repository's **Actions** tab and pick the latest **Android APK** run.
+2. Download the **daily-routine-apk** artifact at the bottom of the run and unzip it.
+3. Copy the `.apk` to your phone and open it. Android asks you to allow installing apps from that source (your browser or file manager) the first time.
+
+Pushing a tag such as `v1.0.0` also publishes the APK on a GitHub release.
+
+The APK is signed with the project's debug key. That's fine for installing on your own phone and for updating it with later builds from the same workflow, but not for the Play Store.
+
+## Project layout
+
+```
+src/
+  app/            Screens (Expo Router). (tabs)/ holds Today, Stats, Focus and Settings.
+  components/     Shared UI pieces, task row, charts.
+  services/       App logic: daily reset, stats, reminders, blocker, backups.
+  repositories/   The only code that talks SQL.
+  db/             Migrations and the database interface.
+  domain/         Pure logic with no dependencies: dates, schedules, streaks, block rules.
+modules/
+  site-blocker/   Local native module (Kotlin): the VPN service that blocks websites.
+tests/            Node tests for domain logic, repositories and services.
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+Screens call services, services call repositories, and only repositories run SQL. The domain folder has no imports from React Native or Expo, so it's tested directly in Node with the built-in `node:sqlite`.
 
-### Other setup steps
+The daily reset needs no background job: a check mark is stored for a task and a day (`completions` table, keyed by task and date). "Done today" means there's a mark for today's date, so when the date changes the list is unchecked by itself. The app also refreshes the screen at the day boundary and when it comes back to the foreground.
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+## Develop
 
-## Learn more
+Requires Node 22.
 
-To learn more about developing your project with Expo, look at the following resources:
+```bash
+npm install
+npm test            # domain, repository and service tests
+npm run typecheck
+```
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+To run on a phone or emulator you need the Android SDK and JDK 17, then:
 
-## Join the community
+```bash
+npx expo prebuild --platform android
+npx expo run:android
+```
 
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+Expo Go can't run this app, because the website blocker is a custom native module.

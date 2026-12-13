@@ -1,3 +1,4 @@
+/// <reference types="node" />
 /** A Db backed by Node's built-in SQLite, so repositories and services run in tests exactly as on the phone. */
 import { DatabaseSync } from 'node:sqlite';
 

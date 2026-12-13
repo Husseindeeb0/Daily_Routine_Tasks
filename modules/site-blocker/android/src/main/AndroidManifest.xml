@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- Local VPN that only receives DNS lookups, so it can refuse blocked websites. No traffic leaves the phone through it. -->
+    <service
+      android:name="expo.modules.siteblocker.BlockerVpnService"
+      android:exported="false"
+      android:permission="android.permission.BIND_VPN_SERVICE">
+      <intent-filter>
+        <action android:name="android.net.VpnService" />
+      </intent-filter>
+    </service>
+  </application>
+</manifest>

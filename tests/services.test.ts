@@ -1,3 +1,4 @@
+/// <reference types="node" />
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 
@@ -112,6 +113,7 @@ describe('website blocker', () => {
     const port: BlockerPort = {
       isSupported: () => true,
       prepare: async () => true,
+      hasPermission: () => true,
       start: async () => {
         state.running = true;
       },

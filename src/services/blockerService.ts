@@ -33,6 +33,10 @@ export class BlockerService {
     return this.native.isSupported();
   }
 
+  openVpnSettings(): void {
+    if (this.native.isSupported()) this.native.openVpnSettings();
+  }
+
   isRunning(): boolean {
     return this.native.isSupported() && this.native.isRunning();
   }
@@ -193,11 +197,16 @@ export class BlockerService {
     await this.sync();
     const settings = await this.settings.getAll();
     if (settings.blockerEnabled && !this.native.isRunning()) {
-      try {
-        // prepare() returns true without a dialog when permission was already given.
-        if (await this.native.prepare()) await this.native.start();
-      } catch {
-        // permission was revoked; the screen shows blocking as off
+      if (this.native.hasPermission()) {
+        try {
+          await this.native.start();
+        } catch {
+          // the screen shows blocking as off
+        }
+      } else {
+        // Permission was taken away (another VPN or Android settings): show blocking as off
+        // rather than asking again every time the app opens.
+        await this.settings.set('blockerEnabled', false);
       }
     }
     await this.importStats();

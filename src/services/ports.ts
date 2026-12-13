@@ -16,6 +16,8 @@ export interface BlockerPort {
   isSupported(): boolean;
   /** Ask Android for VPN permission if needed. Resolves true when granted. */
   prepare(): Promise<boolean>;
+  /** True when VPN permission was already given (no dialog). */
+  hasPermission(): boolean;
   start(): Promise<void>;
   stop(): Promise<void>;
   isRunning(): boolean;

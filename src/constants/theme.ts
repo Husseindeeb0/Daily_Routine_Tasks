@@ -1,65 +1,58 @@
-/**
- * Below are the colors that are used in the app. The colors are defined in the light and dark mode.
- * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://unistyl.es/), etc.
- */
+import { useColorScheme } from 'react-native';
 
-import '@/global.css';
-
-import { Platform } from 'react-native';
-
-export const Colors = {
+export const Palette = {
   light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
+    background: '#F6F7FB',
+    card: '#FFFFFF',
+    cardAlt: '#EEF0F6',
+    text: '#11131A',
+    textSecondary: '#5E6475',
+    textMuted: '#8D93A3',
+    border: '#E2E5EE',
+    accent: '#4F7CFF',
+    accentSoft: '#E4EBFF',
+    success: '#16A34A',
+    successSoft: '#DCFCE7',
+    warning: '#D97706',
+    danger: '#DC2626',
+    dangerSoft: '#FEE2E2',
+    heat: ['#E9ECF3', '#C7D7FE', '#93B4FD', '#5B8CFA', '#2F5FE0'],
   },
   dark: {
-    text: '#ffffff',
-    background: '#000000',
-    backgroundElement: '#212225',
-    backgroundSelected: '#2E3135',
-    textSecondary: '#B0B4BA',
+    background: '#0E1016',
+    card: '#181B24',
+    cardAlt: '#222634',
+    text: '#F3F5FA',
+    textSecondary: '#A9AFBF',
+    textMuted: '#757C8E',
+    border: '#2A2F3D',
+    accent: '#7397FF',
+    accentSoft: '#1F2A4D',
+    success: '#4ADE80',
+    successSoft: '#123222',
+    warning: '#FBBF24',
+    danger: '#F87171',
+    dangerSoft: '#3A1717',
+    heat: ['#222634', '#23366E', '#2E4FA8', '#4A73E8', '#86A6FF'],
   },
-} as const;
+};
 
-export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
+export type Theme = (typeof Palette)['light'];
 
-export const Fonts = Platform.select({
-  ios: {
-    /** iOS `UIFontDescriptorSystemDesignDefault` */
-    sans: 'system-ui',
-    /** iOS `UIFontDescriptorSystemDesignSerif` */
-    serif: 'ui-serif',
-    /** iOS `UIFontDescriptorSystemDesignRounded` */
-    rounded: 'ui-rounded',
-    /** iOS `UIFontDescriptorSystemDesignMonospaced` */
-    mono: 'ui-monospace',
-  },
-  default: {
-    sans: 'normal',
-    serif: 'serif',
-    rounded: 'normal',
-    mono: 'monospace',
-  },
-  web: {
-    sans: 'var(--font-display)',
-    serif: 'var(--font-serif)',
-    rounded: 'var(--font-rounded)',
-    mono: 'var(--font-mono)',
-  },
-});
+export function useTheme(): Theme {
+  return useColorScheme() === 'dark' ? Palette.dark : Palette.light;
+}
 
-export const Spacing = {
-  half: 2,
-  one: 4,
-  two: 8,
-  three: 16,
-  four: 24,
-  five: 32,
-  six: 64,
-} as const;
+export const TASK_COLORS = [
+  '#4F7CFF', '#38BDF8', '#14B8A6', '#22C55E', '#84CC16', '#F59E0B',
+  '#F97316', '#EF4444', '#EC4899', '#A855F7', '#6366F1', '#64748B',
+];
 
-export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
-export const MaxContentWidth = 800;
+export const TASK_ICONS = [
+  '✅', '💧', '🏃', '🏋️', '🧘', '🚶', '🚴', '🏊', '🥗', '🍎', '💊', '😴',
+  '📚', '📖', '✍️', '📝', '💻', '🧠', '🎯', '🗣️', '🎸', '🎨', '📷', '🧹',
+  '🧺', '🍳', '🛏️', '🪴', '🐶', '🙏', '🕌', '☀️', '🌙', '📞', '💰', '🦷',
+];
+
+export const Radius = { sm: 8, md: 12, lg: 18, xl: 24, pill: 999 };
+export const Space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 };
