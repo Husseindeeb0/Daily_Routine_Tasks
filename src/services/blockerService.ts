@@ -8,14 +8,23 @@ import { ValidationError } from './taskService';
 
 export interface SiteView extends BlockedSite {
   blockedNow: boolean;
+  /** Minutes the site has actually been open today (an open window counts only the time so far). */
   usedMinutesToday: number;
+  /** Minutes still free to open today, after any window that's open now. */
   remainingMinutesToday: number;
 }
 
 export interface BlockStats {
-  todayTotal: number;
+  /** Blocked visits: an app or browser tried to open a blocked site. */
+  blockedToday: number;
+  blocked7: number;
+  blockedAllTime: number;
+  /** Blocked visits per day, oldest first, ending today. */
   last7: { day: DayKey; count: number }[];
-  perDomain: { domain: string; count: number }[];
+  /** Blocked visits per website over the last 7 days, most first. */
+  perDomain7: { domain: string; count: number }[];
+  /** Daily-allowance sites: minutes actually used today against the allowance. */
+  allowance: { domain: string; usedMinutes: number; limitMinutes: number }[];
   minutesUsedToday: number;
 }
 
@@ -46,21 +55,31 @@ export class BlockerService {
     return dayKeyFor(this.clock(), 0);
   }
 
-  async list(): Promise<SiteView[]> {
-    const [sites, settings] = await Promise.all([this.sites.list(), this.settings.getAll()]);
-    const now = this.clock();
-    const day = this.today();
-    const out: SiteView[] = [];
-    for (const s of sites) {
-      const used = await this.sites.usedMinutes(s.id, day);
-      out.push({
-        ...s,
-        blockedNow: s.enabled && settings.blockerEnabled && isRuleBlocking(siteToRule(s), settings.focusUntil, now),
-        usedMinutesToday: used,
-        remainingMinutesToday: Math.max(0, s.dailyLimitMinutes - used),
-      });
+  /**
+   * Minutes each site was open today. An unlock books its whole window up front (so the allowance
+   * can't be spent twice), but "used" only counts the part of that window that has passed.
+   */
+  private async usedToday(): Promise<{ used: Map<number, number>; reserved: Map<number, number> }> {
+    const now = this.clock().getTime();
+    const used = new Map<number, number>();
+    const reserved = new Map<number, number>();
+    for (const u of await this.sites.unlocksOn(this.today())) {
+      const elapsed = Math.min(u.minutes, Math.max(0, Math.ceil((now - u.startedAt) / MINUTE)));
+      used.set(u.siteId, (used.get(u.siteId) ?? 0) + elapsed);
+      reserved.set(u.siteId, (reserved.get(u.siteId) ?? 0) + u.minutes);
     }
-    return out;
+    return { used, reserved };
+  }
+
+  async list(): Promise<SiteView[]> {
+    const [sites, settings, usage] = await Promise.all([this.sites.list(), this.settings.getAll(), this.usedToday()]);
+    const now = this.clock();
+    return sites.map((s) => ({
+      ...s,
+      blockedNow: s.enabled && settings.blockerEnabled && isRuleBlocking(siteToRule(s), settings.focusUntil, now),
+      usedMinutesToday: usage.used.get(s.id) ?? 0,
+      remainingMinutesToday: Math.max(0, s.dailyLimitMinutes - (usage.reserved.get(s.id) ?? 0)),
+    }));
   }
 
   get(id: number): Promise<BlockedSite | null> {
@@ -227,22 +246,35 @@ export class BlockerService {
     await this.importStats();
     const today = this.today();
     const from = addDays(today, -6);
-    const [events, totals, usage] = await Promise.all([
+    const [events, totals, usage, sites] = await Promise.all([
       this.sites.blockEventsBetween(from, today),
       this.sites.blockEventTotals(),
-      this.sites.usageBetween(today, today),
+      this.usedToday(),
+      this.sites.list(),
     ]);
     const byDay = new Map<DayKey, number>();
-    for (const e of events) byDay.set(e.day, (byDay.get(e.day) ?? 0) + e.count);
+    const byDomain = new Map<string, number>();
+    for (const e of events) {
+      byDay.set(e.day, (byDay.get(e.day) ?? 0) + e.count);
+      byDomain.set(e.domain, (byDomain.get(e.domain) ?? 0) + e.count);
+    }
     const last7 = Array.from({ length: 7 }, (_, i) => {
       const day = addDays(from, i);
       return { day, count: byDay.get(day) ?? 0 };
     });
+    const allowance = sites
+      .filter((s) => s.mode === 'limit')
+      .map((s) => ({ domain: s.domain, usedMinutes: usage.used.get(s.id) ?? 0, limitMinutes: s.dailyLimitMinutes }));
     return {
-      todayTotal: byDay.get(today) ?? 0,
+      blockedToday: byDay.get(today) ?? 0,
+      blocked7: last7.reduce((a, d) => a + d.count, 0),
+      blockedAllTime: totals.reduce((a, d) => a + d.count, 0),
       last7,
-      perDomain: totals,
-      minutesUsedToday: usage.reduce((a, u) => a + u.minutes, 0),
+      perDomain7: [...byDomain.entries()]
+        .map(([domain, count]) => ({ domain, count }))
+        .sort((a, b) => b.count - a.count || a.domain.localeCompare(b.domain)),
+      allowance,
+      minutesUsedToday: allowance.reduce((a, s) => a + s.usedMinutes, 0),
     };
   }
 }

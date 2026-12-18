@@ -52,11 +52,10 @@ export class StatsService {
   ) {}
 
   async overview(today: DayKey): Promise<StatsOverview> {
-    const [allTasks, doneRows, total] = await Promise.all([
-      this.tasks.list({ includeArchived: true }),
-      this.completions.doneDays(),
-      this.completions.totalDone(),
-    ]);
+    const [allTasks, doneRows] = await Promise.all([this.tasks.list({ includeArchived: true }), this.completions.doneDays()]);
+    const routineIds = new Set(allTasks.filter((t) => t.repeatType !== 'once').map((t) => t.id));
+    // Times a daily-routine task was done; one-time tasks are counted in `oneTime`.
+    const total = doneRows.filter((r) => routineIds.has(r.taskId)).length;
     const doneByTask = new Map<number, Set<DayKey>>();
     for (const r of doneRows) {
       let set = doneByTask.get(r.taskId);

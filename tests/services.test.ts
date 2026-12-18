@@ -210,7 +210,13 @@ describe('website blocker', () => {
 
     assert.equal(await blocker.unlock(id, 20), 20);
     assert.equal((await blocker.list())[0].blockedNow, false);
-    now = new Date(now.getTime() + 5 * 60_000);
+    now = new Date(now.getTime() + 3 * 60_000);
+    // Three minutes into a 20 minute window: 3 used, and 10 left to open later.
+    const open = (await blocker.list())[0];
+    assert.equal(open.usedMinutesToday, 3);
+    assert.equal(open.remainingMinutesToday, 10);
+    assert.equal((await blocker.stats()).minutesUsedToday, 3);
+    now = new Date(now.getTime() + 2 * 60_000);
     await blocker.lockNow(id);
     const site = (await blocker.list())[0];
     assert.equal(site.usedMinutesToday, 5);
@@ -222,10 +228,20 @@ describe('website blocker', () => {
     cfg = JSON.parse(native.state.config);
     assert.ok(cfg.focusUntil > now.getTime());
 
-    native.state.stats = { '2026-12-13|youtube.com': 4 };
+    native.state.stats = { '2026-12-13|youtube.com': 4, '2026-12-12|instagram.com': 2, '2026-11-01|instagram.com': 9 };
     const s = await blocker.stats();
-    assert.equal(s.todayTotal, 4);
-    assert.equal(s.perDomain[0].domain, 'youtube.com');
+    assert.equal(s.blockedToday, 4);
+    assert.equal(s.blocked7, 6);
+    assert.equal(s.blockedAllTime, 15);
+    assert.deepEqual(s.perDomain7, [
+      { domain: 'youtube.com', count: 4 },
+      { domain: 'instagram.com', count: 2 },
+    ]);
+    assert.equal(s.last7.length, 7);
+    assert.equal(s.last7[6].day, '2026-12-13');
+    assert.equal(s.last7[6].count, 4);
+    // 5 minutes used earlier, plus the 25 minute window opened just now (nothing of it used yet).
+    assert.deepEqual(s.allowance, [{ domain: 'youtube.com', usedMinutes: 5, limitMinutes: 30 }]);
 
     await assert.rejects(blocker.add({ ...(await blocker.get(id))!, domain: 'youtube.com' }));
   });

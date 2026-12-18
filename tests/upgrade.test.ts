@@ -109,3 +109,20 @@ describe('upgrading from version 1', () => {
     assert.equal(parsed.data.block_events.length, 2);
   });
 });
+
+describe('installing over the existing app', () => {
+  const app = JSON.parse(readFileSync(join(__dirname, '..', 'app.json'), 'utf8')).expo;
+
+  it('keeps the same Android package, so the phone treats it as the same app', () => {
+    assert.equal(app.android.package, 'com.husseindeeb.dailyroutine');
+  });
+
+  it('has a higher version code than the first release (1)', () => {
+    assert.ok(Number.isInteger(app.android.versionCode) && app.android.versionCode >= 2);
+  });
+
+  it('keeps the same database file name', () => {
+    const layout = readFileSync(join(__dirname, '..', 'src', 'app', '_layout.tsx'), 'utf8');
+    assert.match(layout, /databaseName="routine\.db"/);
+  });
+});
