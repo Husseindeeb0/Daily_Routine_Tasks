@@ -5,7 +5,7 @@ import { Alert, View } from 'react-native';
 
 import { Button, Card, Chip, DayPicker, Field, Screen, SectionTitle, Segmented, T, ToggleRow } from '@/components/ui';
 import { Space } from '@/constants/theme';
-import { minutesToTime } from '@/domain/date';
+import { formatClock } from '@/domain/date';
 import { ALL_DAYS_MASK, type BlockedSiteInput, type BlockMode, WEEKDAYS_MASK } from '@/domain/types';
 import { notifyDataChanged } from '@/hooks/dataBus';
 import { useApp } from '@/services/AppServices';
@@ -128,8 +128,8 @@ export default function SiteEditor() {
           </T>
           <DayPicker mask={form.scheduleDays} onChange={(m) => set('scheduleDays', m)} />
           <View style={{ flexDirection: 'row', gap: Space.sm, marginBottom: Space.sm }}>
-            <Button kind="secondary" title={`From ${minutesToTime(form.startMinute)}`} onPress={() => setPicker('start')} style={{ flex: 1 }} />
-            <Button kind="secondary" title={`To ${minutesToTime(form.endMinute)}`} onPress={() => setPicker('end')} style={{ flex: 1 }} />
+            <Button kind="secondary" title={`From ${formatClock(form.startMinute)}`} onPress={() => setPicker('start')} style={{ flex: 1 }} />
+            <Button kind="secondary" title={`To ${formatClock(form.endMinute)}`} onPress={() => setPicker('end')} style={{ flex: 1 }} />
           </View>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: Space.sm }}>
             <Chip label="Work hours" onPress={() => setForm((f) => ({ ...f, scheduleDays: WEEKDAYS_MASK, startMinute: 540, endMinute: 1020 }))} />
@@ -188,7 +188,7 @@ export default function SiteEditor() {
         />
       ) : null}
 
-      {picker ? <DateTimePicker value={pickerDate()} mode="time" is24Hour onChange={onPicked} /> : null}
+      {picker ? <DateTimePicker value={pickerDate()} mode="time" is24Hour={false} onChange={onPicked} /> : null}
     </Screen>
   );
 }

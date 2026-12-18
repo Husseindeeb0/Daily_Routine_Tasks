@@ -1,8 +1,11 @@
 import { router } from 'expo-router';
-import { Pressable, Text, View } from 'react-native';
+import type { ReactNode } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Button, Card, Divider, EmptyState, Screen, SectionTitle, T } from '@/components/ui';
+import { DragHandle, type DragHandleProps, SortableList } from '@/components/SortableList';
+import { Button, Card, EmptyState, Screen, SectionTitle, T } from '@/components/ui';
 import { Space, useTheme } from '@/constants/theme';
+import { formatTimeOfDay, prettyDay } from '@/domain/date';
 import { describeRepeat } from '@/domain/schedule';
 import type { Task } from '@/domain/types';
 import { notifyDataChanged, useData } from '@/hooks/dataBus';
@@ -10,70 +13,127 @@ import { useApp } from '@/services/AppServices';
 
 export default function AllTasksScreen() {
   const t = useTheme();
-  const { services } = useApp();
-  const { data } = useData(() => services.tasks.list(true), []);
-  const active = (data ?? []).filter((x) => !x.archived);
-  const archived = (data ?? []).filter((x) => x.archived);
+  const { services, today } = useApp();
+  const { data } = useData(
+    async () => ({ all: await services.tasks.list(true), finished: await services.tasks.finishedOneTime(today) }),
+    [today],
+  );
+  const all = data?.all ?? [];
+  const finished = data?.finished ?? [];
+  const finishedIds = new Set(finished.map((f) => f.task.id));
+  const active = all.filter((x) => !x.archived);
+  const routine = active.filter((x) => x.repeatType !== 'once');
+  const todo = active.filter((x) => x.repeatType === 'once' && !finishedIds.has(x.id));
+  const archived = all.filter((x) => x.archived);
 
-  const move = (id: number, dir: -1 | 1) => services.tasks.move(id, dir).then(notifyDataChanged);
+  async function reorder(part: Task[]) {
+    await services.tasks.reorderPart(part.map((x) => x.id));
+    notifyDataChanged();
+  }
 
-  const arrow = (label: string, onPress: () => void, disabled: boolean) => (
-    <Pressable
-      accessibilityLabel={label === '↑' ? 'Move up' : 'Move down'}
-      disabled={disabled}
-      onPress={onPress}
-      style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: t.cardAlt, alignItems: 'center', justifyContent: 'center', marginLeft: 6, opacity: disabled ? 0.3 : 1 }}>
-      <Text style={{ color: t.text, fontSize: 16, fontWeight: '700' }}>{label}</Text>
-    </Pressable>
+  const details = (task: Task) =>
+    [
+      describeRepeat(task),
+      task.targetCount > 1 ? `${task.targetCount}× a day` : '',
+      task.reminderTime ? `⏰ ${formatTimeOfDay(task.reminderTime)}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+  const row = (task: Task, first: boolean, opts: { handle?: DragHandleProps; right?: ReactNode; sub?: string }) => (
+    <View
+      key={task.id}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingVertical: Space.md,
+        borderTopWidth: first ? 0 : StyleSheet.hairlineWidth,
+        borderTopColor: t.border,
+        backgroundColor: t.card,
+      }}>
+      {opts.handle ? <DragHandle handle={opts.handle} label={`Hold and drag to move ${task.title}`} /> : null}
+      <Pressable style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }} onPress={() => router.push(`/task/${task.id}`)}>
+        <Text style={{ fontSize: 22, marginHorizontal: Space.sm }}>{task.icon}</Text>
+        <View style={{ flex: 1 }}>
+          <T weight="600" numberOfLines={1}>
+            {task.title}
+          </T>
+          <T tone="muted" size={12} numberOfLines={2}>
+            {opts.sub ?? details(task)}
+          </T>
+        </View>
+      </Pressable>
+      {opts.right}
+    </View>
   );
 
-  const row = (task: Task, i: number, list: Task[], reorder: boolean) => (
-    <View key={task.id}>
-      {i > 0 ? <Divider /> : null}
-      <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: Space.md }}>
-        <Pressable style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }} onPress={() => router.push(`/task/${task.id}`)}>
-          <Text style={{ fontSize: 22, marginRight: Space.md }}>{task.icon}</Text>
-          <View style={{ flex: 1 }}>
-            <T weight="600" numberOfLines={1}>
-              {task.title}
-            </T>
-            <T tone="muted" size={12}>
-              {describeRepeat(task)}
-              {task.targetCount > 1 ? ` · ${task.targetCount}× a day` : ''}
-              {task.reminderTime ? ` · ⏰ ${task.reminderTime}` : ''}
-            </T>
-          </View>
-        </Pressable>
-        {reorder ? (
-          <>
-            {arrow('↑', () => move(task.id, -1), i === 0)}
-            {arrow('↓', () => move(task.id, 1), i === list.length - 1)}
-          </>
-        ) : (
-          <Button kind="ghost" small title="Restore" onPress={() => services.tasks.setArchived(task.id, false).then(notifyDataChanged)} />
-        )}
-      </View>
-    </View>
+  const sortable = (list: Task[]) => (
+    <Card style={{ paddingVertical: Space.xs, paddingHorizontal: Space.sm }}>
+      <SortableList
+        items={list}
+        keyOf={(x) => x.id}
+        onReorder={reorder}
+        renderItem={(task, handle) => row(task, list[0]?.id === task.id, { handle })}
+      />
+    </Card>
   );
 
   return (
     <Screen>
-      {data && data.length === 0 ? (
+      {data && all.length === 0 ? (
         <EmptyState emoji="📝" title="No tasks yet" action={<Button title="Add a task" onPress={() => router.push('/task/new')} />} />
       ) : null}
-      {active.length > 0 ? (
+
+      {routine.length > 0 ? (
         <>
-          <SectionTitle right={<Button kind="ghost" small title="+ New" onPress={() => router.push('/task/new')} />}>Active ({active.length})</SectionTitle>
-          <Card style={{ paddingVertical: Space.xs }}>{active.map((task, i) => row(task, i, active, true))}</Card>
-          <T tone="muted" size={12} style={{ marginTop: Space.sm }}>
-            Use the arrows to set the order on your Today list.
-          </T>
+          <SectionTitle right={<Button kind="ghost" small title="+ New" onPress={() => router.push('/task/new')} />}>
+            Daily routine ({routine.length})
+          </SectionTitle>
+          {sortable(routine)}
         </>
       ) : null}
+
+      {todo.length > 0 ? (
+        <>
+          <SectionTitle right={routine.length === 0 ? <Button kind="ghost" small title="+ New" onPress={() => router.push('/task/new')} /> : undefined}>
+            One-time to-dos ({todo.length})
+          </SectionTitle>
+          {sortable(todo)}
+        </>
+      ) : null}
+
+      {routine.length > 0 || todo.length > 0 ? (
+        <T tone="muted" size={12} style={{ marginTop: Space.sm }}>
+          Hold ≡ and drag to set the order on your Today list.
+        </T>
+      ) : null}
+
+      {finished.length > 0 ? (
+        <>
+          <SectionTitle>Finished one-time tasks ({finished.length})</SectionTitle>
+          <Card style={{ paddingVertical: Space.xs, paddingHorizontal: Space.sm }}>
+            {finished.map((f, i) =>
+              row(f.task, i === 0, {
+                sub: `Done ${prettyDay(f.doneOn)}`,
+                right: (
+                  <Button kind="ghost" small title="Reopen" onPress={() => services.tasks.reopen(f.task).then(notifyDataChanged)} />
+                ),
+              }),
+            )}
+          </Card>
+        </>
+      ) : null}
+
       {archived.length > 0 ? (
         <>
           <SectionTitle>Archived ({archived.length})</SectionTitle>
-          <Card style={{ paddingVertical: Space.xs }}>{archived.map((task, i) => row(task, i, archived, false))}</Card>
+          <Card style={{ paddingVertical: Space.xs, paddingHorizontal: Space.sm }}>
+            {archived.map((task, i) =>
+              row(task, i === 0, {
+                right: <Button kind="ghost" small title="Restore" onPress={() => services.tasks.setArchived(task.id, false).then(notifyDataChanged)} />,
+              }),
+            )}
+          </Card>
         </>
       ) : null}
     </Screen>

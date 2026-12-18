@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react';
+import { createContext, type ReactNode, useContext, useMemo, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -12,7 +12,7 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { WEEKDAY_LETTER } from '../domain/date';
 import { hasDay, toggleDay } from '../domain/schedule';
@@ -39,18 +39,32 @@ export function T({
   return <Text {...rest} style={[{ color, fontSize: size, fontWeight: weight }, style]} />;
 }
 
+/** Lets a drag in a list stop the screen from scrolling while a row is held. */
+const ScrollLockContext = createContext<(locked: boolean) => void>(() => {});
+export const useScrollLock = () => useContext(ScrollLockContext);
+
+/**
+ * A screen's frame. It keeps content clear of the status bar at the top and of the phone's
+ * navigation bar (back / home buttons or gesture bar) at the bottom.
+ */
 export function Screen({ children, scroll = true, padded = true }: { children: ReactNode; scroll?: boolean; padded?: boolean }) {
   const t = useTheme();
-  const pad = padded ? { padding: Space.lg, paddingBottom: Space.xxl * 2 } : undefined;
+  const insets = useSafeAreaInsets();
+  const [locked, setLocked] = useState(false);
+  const bottom = insets.bottom + (padded ? Space.xxl * 2 : 0);
+  const pad = padded ? { padding: Space.lg, paddingBottom: bottom } : { paddingBottom: bottom };
+  const lock = useMemo(() => (on: boolean) => setLocked(on), []);
   return (
-    <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: t.background }}>
-      {scroll ? (
-        <ScrollView contentContainerStyle={pad} keyboardShouldPersistTaps="handled">
-          {children}
-        </ScrollView>
-      ) : (
-        <View style={[{ flex: 1 }, pad]}>{children}</View>
-      )}
+    <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: t.background }}>
+      <ScrollLockContext.Provider value={lock}>
+        {scroll ? (
+          <ScrollView contentContainerStyle={pad} keyboardShouldPersistTaps="handled" scrollEnabled={!locked}>
+            {children}
+          </ScrollView>
+        ) : (
+          <View style={[{ flex: 1 }, pad]}>{children}</View>
+        )}
+      </ScrollLockContext.Provider>
     </SafeAreaView>
   );
 }
@@ -281,10 +295,11 @@ export interface SheetAction {
 /** A bottom sheet of actions (Android's Alert only allows three buttons). */
 export function ActionSheet({ visible, title, actions, onClose }: { visible: boolean; title?: string; actions: SheetAction[]; onClose: () => void }) {
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
       <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable style={[styles.sheet, { backgroundColor: t.card }]} onPress={() => {}}>
+        <Pressable style={[styles.sheet, { backgroundColor: t.card, paddingBottom: Space.xxl + insets.bottom }]} onPress={() => {}}>
           {title ? (
             <T tone="secondary" weight="600" style={{ textAlign: 'center', marginBottom: Space.sm }} numberOfLines={2}>
               {title}

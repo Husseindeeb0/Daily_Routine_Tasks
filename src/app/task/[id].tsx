@@ -5,9 +5,9 @@ import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { Button, Card, Chip, DayPicker, Field, Screen, SectionTitle, Segmented, T, ToggleRow } from '@/components/ui';
 import { Radius, Space, TASK_COLORS, TASK_ICONS, useTheme } from '@/constants/theme';
-import { formatDayKey, parseDayKey, prettyDay } from '@/domain/date';
-import { ALL_DAYS_MASK, type Category, type RepeatType, type TaskInput, WEEKDAYS_MASK } from '@/domain/types';
-import { notifyDataChanged } from '@/hooks/dataBus';
+import { formatDayKey, formatTimeOfDay, parseDayKey, prettyDay } from '@/domain/date';
+import { ALL_DAYS_MASK, type TaskInput, WEEKDAYS_MASK } from '@/domain/types';
+import { notifyDataChanged, useData } from '@/hooks/dataBus';
 import { ensureNotificationPermission } from '@/services/reminderService';
 import { useApp } from '@/services/AppServices';
 import { ValidationError } from '@/services/taskService';
@@ -32,14 +32,15 @@ export default function TaskEditor() {
   const isNew = id === 'new';
   const taskId = isNew ? null : Number(id);
   const { services, today } = useApp();
-  const [form, setForm] = useState<TaskInput>({ ...EMPTY, onceDate: today });
-  const [categories, setCategories] = useState<Category[]>([]);
+  const [form, setForm] = useState<TaskInput>(EMPTY);
   const [loaded, setLoaded] = useState(isNew);
   const [picker, setPicker] = useState<'time' | 'date' | null>(null);
   const [customIcon, setCustomIcon] = useState('');
+  const [newCat, setNewCat] = useState<{ name: string; color: string } | null>(null);
+  // Categories reload as soon as one is added, here or on the Categories screen.
+  const categories = useData(() => services.repos.categories.list(), []).data ?? [];
 
   useEffect(() => {
-    services.repos.categories.list().then(setCategories);
     if (taskId != null) {
       services.tasks.get(taskId).then((task) => {
         if (task) {
@@ -51,7 +52,7 @@ export default function TaskEditor() {
             categoryId: task.categoryId,
             repeatType: task.repeatType,
             repeatDays: task.repeatDays,
-            onceDate: task.onceDate ?? today,
+            onceDate: task.onceDate,
             targetCount: task.targetCount,
             reminderTime: task.reminderTime,
             archived: task.archived,
@@ -60,16 +61,31 @@ export default function TaskEditor() {
         setLoaded(true);
       });
     }
-  }, [services, taskId, today]);
+  }, [services, taskId]);
 
   const set = <K extends keyof TaskInput>(key: K, value: TaskInput[K]) => setForm((f) => ({ ...f, [key]: value }));
+  const oneTime = form.repeatType === 'once';
+
+  async function addCategory() {
+    if (!newCat) return;
+    const name = newCat.name.trim();
+    if (!name) {
+      Alert.alert('Name needed', 'Give the category a name.');
+      return;
+    }
+    const id = await services.repos.categories.create(name.slice(0, 40), newCat.color);
+    set('categoryId', id);
+    setNewCat(null);
+    notifyDataChanged();
+  }
 
   async function save() {
     try {
       const input: TaskInput = {
         ...form,
-        onceDate: form.repeatType === 'once' ? form.onceDate : null,
+        onceDate: oneTime ? form.onceDate : null,
         repeatDays: form.repeatType === 'weekly' ? form.repeatDays : ALL_DAYS_MASK,
+        targetCount: oneTime ? 1 : form.targetCount,
       };
       if (input.reminderTime) {
         const ok = await ensureNotificationPermission().catch(() => false);
@@ -130,37 +146,74 @@ export default function TaskEditor() {
         </View>
       </View>
 
-      <SectionTitle>Repeat</SectionTitle>
-      <Segmented<RepeatType>
-        value={form.repeatType}
+      <SectionTitle>Type</SectionTitle>
+      <Segmented<'routine' | 'once'>
+        value={oneTime ? 'once' : 'routine'}
         onChange={(v) => {
-          set('repeatType', v);
-          if (v === 'weekly' && form.repeatDays === ALL_DAYS_MASK) set('repeatDays', WEEKDAYS_MASK);
+          if (v === 'once') set('repeatType', 'once');
+          else if (oneTime) set('repeatType', 'daily');
         }}
         options={[
-          { value: 'daily', label: 'Every day' },
-          { value: 'weekly', label: 'Some days' },
-          { value: 'once', label: 'Once' },
+          { value: 'routine', label: 'Daily routine' },
+          { value: 'once', label: 'One-time task' },
         ]}
       />
-      {form.repeatType === 'weekly' ? <DayPicker mask={form.repeatDays} onChange={(m) => set('repeatDays', m)} /> : null}
-      {form.repeatType === 'once' ? (
-        <Button kind="secondary" title={`On ${prettyDay(form.onceDate ?? today)}`} onPress={() => setPicker('date')} style={{ marginBottom: Space.lg }} />
-      ) : null}
+      <T tone="muted" size={13} style={{ marginTop: -Space.sm }}>
+        {oneTime
+          ? 'Stays on your list until you check it, then it moves to finished tasks.'
+          : 'Repeats on its days and unchecks itself every new day.'}
+      </T>
 
-      <SectionTitle>Times per day</SectionTitle>
-      <Card style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: Space.md }}>
-        <T tone="secondary" style={{ flex: 1 }}>
-          {form.targetCount === 1 ? 'Once (a simple checkbox)' : `${form.targetCount} times, each tap adds one`}
-        </T>
-        <Stepper value={form.targetCount} onChange={(v) => set('targetCount', v)} />
-      </Card>
+      {oneTime ? (
+        <>
+          <SectionTitle>Due date</SectionTitle>
+          <Card style={{ paddingVertical: Space.xs }}>
+            <ToggleRow
+              label="Set a due date"
+              hint={form.onceDate ? `Shows under "Coming up" until ${prettyDay(form.onceDate)}` : 'No date, it shows on your list from today'}
+              value={form.onceDate != null}
+              onChange={(on) => set('onceDate', on ? (form.onceDate ?? today) : null)}
+            />
+            {form.onceDate ? <Button kind="ghost" small title={`Change date (${prettyDay(form.onceDate)})`} onPress={() => setPicker('date')} /> : null}
+          </Card>
+        </>
+      ) : (
+        <>
+          <SectionTitle>Repeat</SectionTitle>
+          <Segmented<'daily' | 'weekly'>
+            value={form.repeatType === 'weekly' ? 'weekly' : 'daily'}
+            onChange={(v) => {
+              set('repeatType', v);
+              if (v === 'weekly' && form.repeatDays === ALL_DAYS_MASK) set('repeatDays', WEEKDAYS_MASK);
+            }}
+            options={[
+              { value: 'daily', label: 'Every day' },
+              { value: 'weekly', label: 'Some days' },
+            ]}
+          />
+          {form.repeatType === 'weekly' ? <DayPicker mask={form.repeatDays} onChange={(m) => set('repeatDays', m)} /> : null}
+
+          <SectionTitle>Times per day</SectionTitle>
+          <Card style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: Space.md }}>
+            <T tone="secondary" style={{ flex: 1 }}>
+              {form.targetCount === 1 ? 'Once (a simple checkbox)' : `${form.targetCount} times, each tap adds one`}
+            </T>
+            <Stepper value={form.targetCount} onChange={(v) => set('targetCount', v)} />
+          </Card>
+        </>
+      )}
 
       <SectionTitle>Reminder</SectionTitle>
       <Card style={{ paddingVertical: Space.xs }}>
         <ToggleRow
           label="Remind me"
-          hint={form.reminderTime ? `Every scheduled day at ${form.reminderTime}, unless it's already done` : 'No reminder'}
+          hint={
+            form.reminderTime
+              ? oneTime
+                ? `Every day at ${formatTimeOfDay(form.reminderTime)}${form.onceDate ? ` from ${prettyDay(form.onceDate)}` : ''} until it's done`
+                : `Every scheduled day at ${formatTimeOfDay(form.reminderTime)}, unless it's already done`
+              : 'No reminder'
+          }
           value={form.reminderTime != null}
           onChange={(on) => {
             if (on) {
@@ -169,7 +222,9 @@ export default function TaskEditor() {
             } else set('reminderTime', null);
           }}
         />
-        {form.reminderTime ? <Button kind="ghost" small title={`Change time (${form.reminderTime})`} onPress={() => setPicker('time')} /> : null}
+        {form.reminderTime ? (
+          <Button kind="ghost" small title={`Change time (${formatTimeOfDay(form.reminderTime)})`} onPress={() => setPicker('time')} />
+        ) : null}
       </Card>
 
       <SectionTitle>Category</SectionTitle>
@@ -178,8 +233,38 @@ export default function TaskEditor() {
         {categories.map((c) => (
           <Chip key={c.id} label={c.name} color={c.color} selected={form.categoryId === c.id} onPress={() => set('categoryId', c.id)} />
         ))}
-        <Chip label="+ Manage" onPress={() => router.push('/categories')} />
+        {newCat ? null : (
+          <Chip label="+ New" onPress={() => setNewCat({ name: '', color: TASK_COLORS[categories.length % TASK_COLORS.length] })} />
+        )}
+        <Chip label="Manage" onPress={() => router.push('/categories')} />
       </View>
+      {newCat ? (
+        <Card style={{ marginTop: Space.xs }}>
+          <Field
+            placeholder="New category name"
+            value={newCat.name}
+            onChangeText={(v) => setNewCat({ ...newCat, name: v })}
+            autoFocus
+            maxLength={40}
+            returnKeyType="done"
+            onSubmitEditing={addCategory}
+          />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: Space.md }}>
+            {TASK_COLORS.map((c) => (
+              <Pressable
+                key={c}
+                accessibilityLabel={`Color ${c}`}
+                onPress={() => setNewCat({ ...newCat, color: c })}
+                style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: c, margin: 4, borderWidth: newCat.color === c ? 3 : 0, borderColor: t.text }}
+              />
+            ))}
+          </View>
+          <View style={{ flexDirection: 'row', gap: Space.sm }}>
+            <Button title="Add category" onPress={addCategory} style={{ flex: 1 }} />
+            <Button kind="secondary" title="Cancel" onPress={() => setNewCat(null)} />
+          </View>
+        </Card>
+      ) : null}
 
       <SectionTitle>Icon</SectionTitle>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
@@ -269,7 +354,7 @@ export default function TaskEditor() {
       ) : null}
 
       {picker ? (
-        <DateTimePicker value={pickerValue()} mode={picker} is24Hour onChange={onPicked} minimumDate={picker === 'date' ? new Date() : undefined} />
+        <DateTimePicker value={pickerValue()} mode={picker} is24Hour={false} onChange={onPicked} minimumDate={picker === 'date' ? parseDayKey(today) : undefined} />
       ) : null}
     </Screen>
   );

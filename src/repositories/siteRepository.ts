@@ -124,6 +124,15 @@ export class SiteRepository {
     return row?.m ?? 0;
   }
 
+  /** Each unlock on a day, with when it started, so time actually used can be worked out. */
+  async unlocksOn(day: DayKey): Promise<{ siteId: number; startedAt: number; minutes: number }[]> {
+    const rows = await this.db.getAllAsync<{ site_id: number; started_at: number; minutes: number }>(
+      'SELECT site_id, started_at, minutes FROM site_unlocks WHERE day = ? ORDER BY started_at',
+      [day],
+    );
+    return rows.map((r) => ({ siteId: r.site_id, startedAt: r.started_at, minutes: r.minutes }));
+  }
+
   async usageBetween(from: DayKey, to: DayKey): Promise<{ siteId: number; day: DayKey; minutes: number }[]> {
     const rows = await this.db.getAllAsync<{ site_id: number; day: string; m: number }>(
       'SELECT site_id, day, SUM(minutes) AS m FROM site_unlocks WHERE day >= ? AND day <= ? GROUP BY site_id, day',

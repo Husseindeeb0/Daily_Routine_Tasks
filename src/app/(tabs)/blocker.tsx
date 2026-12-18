@@ -3,28 +3,25 @@ import { useEffect, useState } from 'react';
 import { Alert, Pressable, Switch, View } from 'react-native';
 
 import { DayBars } from '@/components/Charts';
-import { Button, Card, Chip, Divider, EmptyState, Screen, SectionTitle, T, ToggleRow } from '@/components/ui';
+import { Button, Card, Chip, Divider, EmptyState, ProgressBar, Screen, SectionTitle, T, ToggleRow } from '@/components/ui';
 import { Space, useTheme } from '@/constants/theme';
-import { minutesToTime } from '@/domain/date';
+import { formatClock, formatClockMs } from '@/domain/date';
 import { describeRepeat } from '@/domain/schedule';
 import { notifyDataChanged, useData } from '@/hooks/dataBus';
 import { useApp } from '@/services/AppServices';
 import type { SiteView } from '@/services/blockerService';
 import { ValidationError } from '@/services/taskService';
 
-function clock(ms: number): string {
-  const d = new Date(ms);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
+const clock = formatClockMs;
 
 function describeSite(s: SiteView): string {
   if (s.mode === 'always') return 'Always blocked';
   if (s.mode === 'schedule') {
     const days = describeRepeat({ repeatType: 'weekly', repeatDays: s.scheduleDays, onceDate: null });
-    const span = s.startMinute === s.endMinute ? 'all day' : `${minutesToTime(s.startMinute)}–${minutesToTime(s.endMinute)}`;
+    const span = s.startMinute === s.endMinute ? 'all day' : `${formatClock(s.startMinute)} to ${formatClock(s.endMinute)}`;
     return `Blocked ${days.toLowerCase()}, ${span}`;
   }
-  return `${s.dailyLimitMinutes} min a day · ${s.remainingMinutesToday} min left today`;
+  return `${s.dailyLimitMinutes} min a day · used ${s.usedMinutesToday} min today`;
 }
 
 function useTick(ms: number) {
@@ -191,7 +188,13 @@ export default function BlockerScreen() {
                     </T>
                     {s.enabled && settings.blockerEnabled ? (
                       <T size={13} weight="600" style={{ marginTop: 2, color: s.blockedNow ? t.danger : t.success }}>
-                        {s.blockedNow ? 'Blocked now' : s.mode === 'limit' && s.allowUntil > now ? `Open until ${clock(s.allowUntil)}` : 'Allowed now'}
+                        {s.blockedNow
+                          ? 'Blocked now'
+                          : s.mode === 'limit' && s.allowUntil > now
+                            ? `Open until ${clock(s.allowUntil)} · ${s.remainingMinutesToday} min left after that`
+                            : s.mode === 'limit'
+                              ? `${s.remainingMinutesToday} min left today`
+                              : 'Allowed now'}
                       </T>
                     ) : null}
                   </View>
@@ -225,49 +228,74 @@ export default function BlockerScreen() {
 
       {stats ? (
         <>
-          <SectionTitle>Blocked attempts</SectionTitle>
+          <SectionTitle>Blocked visits</SectionTitle>
           <Card>
-            <View style={{ flexDirection: 'row', marginBottom: Space.md }}>
-              <View style={{ flex: 1 }}>
-                <T size={24} weight="800">
-                  {stats.todayTotal}
-                </T>
-                <T tone="secondary" size={12} weight="600">
-                  Today
-                </T>
-              </View>
-              <View style={{ flex: 1 }}>
-                <T size={24} weight="800">
-                  {stats.last7.reduce((a, d) => a + d.count, 0)}
-                </T>
-                <T tone="secondary" size={12} weight="600">
-                  Last 7 days
-                </T>
-              </View>
-              <View style={{ flex: 1 }}>
-                <T size={24} weight="800">
-                  {stats.minutesUsedToday}m
-                </T>
-                <T tone="secondary" size={12} weight="600">
-                  Allowed time used today
-                </T>
-              </View>
+            <T tone="secondary" size={13} style={{ marginBottom: Space.md }}>
+              Times an app or browser tried to open a website while it was blocked.
+            </T>
+            <View style={{ flexDirection: 'row', marginBottom: Space.lg }}>
+              {[
+                { label: 'Today', value: stats.blockedToday },
+                { label: 'Last 7 days', value: stats.blocked7 },
+                { label: 'All time', value: stats.blockedAllTime },
+              ].map((x) => (
+                <View key={x.label} style={{ flex: 1 }}>
+                  <T size={24} weight="800">
+                    {x.value}
+                  </T>
+                  <T tone="secondary" size={12} weight="600">
+                    {x.label}
+                  </T>
+                </View>
+              ))}
             </View>
+            <T tone="secondary" size={12} weight="600" style={{ marginBottom: Space.xs }}>
+              Per day, last 7 days
+            </T>
             <DayBars data={stats.last7.map((d) => ({ day: d.day, value: d.count }))} height={90} color={t.danger} />
-            {stats.perDomain.length > 0 ? (
-              <View style={{ marginTop: Space.md }}>
-                {stats.perDomain.slice(0, 6).map((d) => (
+            {stats.perDomain7.length > 0 ? (
+              <View style={{ marginTop: Space.lg }}>
+                <T tone="secondary" size={12} weight="600" style={{ marginBottom: Space.xs }}>
+                  By website, last 7 days
+                </T>
+                {stats.perDomain7.slice(0, 6).map((d) => (
                   <View key={d.domain} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 }}>
-                    <T tone="secondary">{d.domain}</T>
+                    <T tone="secondary" numberOfLines={1} style={{ flex: 1, marginRight: Space.md }}>
+                      {d.domain}
+                    </T>
                     <T weight="700">{d.count}</T>
                   </View>
                 ))}
               </View>
             ) : null}
             <T tone="muted" size={12} style={{ marginTop: Space.md }}>
-              Counted when an app or browser tries to open a blocked site (repeats within 10 seconds count once).
+              Repeats within 10 seconds count once. Counts update when you open this screen.
             </T>
           </Card>
+
+          {stats.allowance.length > 0 ? (
+            <>
+              <SectionTitle>Daily time used</SectionTitle>
+              <Card>
+                <T tone="secondary" size={13} style={{ marginBottom: Space.md }}>
+                  Time each website with a daily limit has been open today. It starts over at midnight.
+                </T>
+                {stats.allowance.map((a, i) => (
+                  <View key={a.domain} style={{ marginTop: i > 0 ? Space.md : 0 }}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
+                      <T numberOfLines={1} style={{ flex: 1, marginRight: Space.md }}>
+                        {a.domain}
+                      </T>
+                      <T weight="700">
+                        {a.usedMinutes} of {a.limitMinutes} min
+                      </T>
+                    </View>
+                    <ProgressBar value={a.usedMinutes / a.limitMinutes} color={a.usedMinutes >= a.limitMinutes ? t.danger : t.accent} height={8} />
+                  </View>
+                ))}
+              </Card>
+            </>
+          ) : null}
         </>
       ) : null}
 

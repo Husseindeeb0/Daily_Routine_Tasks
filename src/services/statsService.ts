@@ -25,6 +25,8 @@ export interface StatsOverview {
   totalCompletions: number;
   activeTasks: number;
   perTask: TaskStats[];
+  /** One-time tasks: still open, finished in the last 7 days, finished in all. */
+  oneTime: { open: number; done7: number; doneTotal: number };
 }
 
 function rateOf(days: DaySummary[], today: DayKey): number | null {
@@ -50,11 +52,10 @@ export class StatsService {
   ) {}
 
   async overview(today: DayKey): Promise<StatsOverview> {
-    const [allTasks, doneRows, total] = await Promise.all([
-      this.tasks.list({ includeArchived: true }),
-      this.completions.doneDays(),
-      this.completions.totalDone(),
-    ]);
+    const [allTasks, doneRows] = await Promise.all([this.tasks.list({ includeArchived: true }), this.completions.doneDays()]);
+    const routineIds = new Set(allTasks.filter((t) => t.repeatType !== 'once').map((t) => t.id));
+    // Times a daily-routine task was done; one-time tasks are counted in `oneTime`.
+    const total = doneRows.filter((r) => routineIds.has(r.taskId)).length;
     const doneByTask = new Map<number, Set<DayKey>>();
     for (const r of doneRows) {
       let set = doneByTask.get(r.taskId);
@@ -87,7 +88,21 @@ export class StatsService {
         };
       });
 
+    const weekAgo = addDays(today, -6);
+    const oneTime = { open: 0, done7: 0, doneTotal: 0 };
+    for (const t of allTasks) {
+      if (t.repeatType !== 'once') continue;
+      const days = doneByTask.get(t.id);
+      if (days && days.size > 0) {
+        oneTime.doneTotal++;
+        if ([...days].some((d) => d >= weekAgo && d <= today)) oneTime.done7++;
+      } else if (!t.archived) {
+        oneTime.open++;
+      }
+    }
+
     return {
+      oneTime,
       today: summaries[summaries.length - 1],
       perfectStreak: streak.current,
       bestPerfectStreak: streak.best,
@@ -96,7 +111,7 @@ export class StatsService {
       rate7: rateOf(last7, today),
       rate30: rateOf(last30, today),
       totalCompletions: total,
-      activeTasks: active.length,
+      activeTasks: active.filter((t) => t.repeatType !== 'once').length,
       perTask,
     };
   }

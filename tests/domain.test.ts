@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { blockingDomainFor, hostMatches, inScheduleWindow, isValidDomain, normalizeDomain } from '../src/domain/blockRules';
-import { addDays, dayKeyFor, daysBetween, msUntilNextDay, nextDayBoundary } from '../src/domain/date';
-import { isDueOn } from '../src/domain/schedule';
+import { addDays, dayKeyFor, formatClock, formatClockMs, formatTimeOfDay, daysBetween, msUntilNextDay, nextDayBoundary } from '../src/domain/date';
+import { dropIndex, mergeOrder, moveItem } from '../src/domain/order';
+import { describeRepeat, isDueOn, isRoutine } from '../src/domain/schedule';
 import { bestStreak, completionRate, currentStreak, perfectDayStreak, summarizeDays } from '../src/domain/streaks';
 
 const daily = { repeatType: 'daily' as const, repeatDays: 127, onceDate: null, startDay: '2026-01-01', archived: false };
@@ -107,5 +108,49 @@ describe('website rules', () => {
     assert.equal(blockingDomainFor('www.youtube.com', { focusUntil: 0, rules: [rule] }, now), null);
     assert.equal(blockingDomainFor('www.youtube.com', { focusUntil: now.getTime() + 1, rules: [rule] }, now), 'youtube.com');
     assert.equal(blockingDomainFor('www.youtube.com', { focusUntil: 0, rules: [{ ...rule, allowUntil: 0 }] }, now), 'youtube.com');
+  });
+});
+
+describe('12-hour clock', () => {
+  it('formats AM and PM', () => {
+    assert.equal(formatClock(0), '12:00 AM');
+    assert.equal(formatClock(9 * 60 + 5), '9:05 AM');
+    assert.equal(formatClock(12 * 60), '12:00 PM');
+    assert.equal(formatClock(21 * 60 + 30), '9:30 PM');
+    assert.equal(formatClock(23 * 60 + 59), '11:59 PM');
+    assert.equal(formatTimeOfDay('18:45'), '6:45 PM');
+    assert.equal(formatTimeOfDay('00:15'), '12:15 AM');
+    assert.equal(formatClockMs(new Date(2026, 11, 18, 13, 7).getTime()), '1:07 PM');
+  });
+});
+
+describe('drag and drop order', () => {
+  it('moves an item', () => {
+    assert.deepEqual(moveItem(['a', 'b', 'c', 'd'], 3, 0), ['d', 'a', 'b', 'c']);
+    assert.deepEqual(moveItem(['a', 'b', 'c', 'd'], 0, 2), ['b', 'c', 'a', 'd']);
+    assert.deepEqual(moveItem(['a', 'b'], 1, 1), ['a', 'b']);
+  });
+
+  it('merges a reordered section into the full order', () => {
+    assert.deepEqual(mergeOrder([1, 2, 3, 4, 5], [4, 2]), [1, 4, 3, 2, 5]);
+    assert.deepEqual(mergeOrder([1, 2, 3], [3, 2, 1]), [3, 2, 1]);
+    assert.deepEqual(mergeOrder([1, 2, 3], []), [1, 2, 3]);
+  });
+
+  it('finds the drop position from row centres', () => {
+    const centers = [25, 75, 125, 175];
+    assert.equal(dropIndex(centers, 3, 10), 0);
+    assert.equal(dropIndex(centers, 0, 130), 2);
+    assert.equal(dropIndex(centers, 0, 400), 3);
+    assert.equal(dropIndex(centers, 1, 70), 1);
+  });
+});
+
+describe('one-time tasks', () => {
+  it('are not part of the routine', () => {
+    assert.equal(isRoutine({ repeatType: 'once' }), false);
+    assert.equal(isRoutine({ repeatType: 'daily' }), true);
+    assert.equal(isRoutine({ repeatType: 'weekly' }), true);
+    assert.equal(describeRepeat({ repeatType: 'once', repeatDays: 127, onceDate: null }), 'One-time');
   });
 });

@@ -53,13 +53,36 @@ jobs:
       # Generates the native android/ project from app.json (it isn't kept in git).
       - run: npx expo prebuild --platform android --no-install
 
+      # Every version must be signed with the same key, or Android won't install it as an update
+      # (see signing/README.md). Use the pinned key and stop if it isn't the expected one.
+      - name: Use the app's signing key
+        run: |
+          cp signing/app-signing.keystore android/app/debug.keystore
+          keytool -list -v -keystore android/app/debug.keystore -storepass android -alias androiddebugkey \
+            | grep -q "SHA256: ${EXPECTED_CERT_SHA256}" || { echo "Signing key changed"; exit 1; }
+          grep -q "signingConfig signingConfigs.debug" android/app/build.gradle || { echo "Release build isn't using the app's key"; exit 1; }
+        env:
+          EXPECTED_CERT_SHA256: FA:C6:17:45:DC:09:03:78:6F:B9:ED:E6:2A:96:2B:39:9F:73:48:F0:BB:6F:89:9B:83:32:66:75:91:03:3B:9C
+
       - uses: gradle/actions/setup-gradle@v4
 
-      # The release APK is signed with the project's debug key, which is fine for
-      # installing on your own phone (not for the Play Store).
+      # The release APK is signed with the app's pinned key (the standard debug key), which is fine
+      # for installing on your own phone (not for the Play Store).
       - name: Build release APK
         working-directory: android
         run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+
+      - name: Check the APK can update the installed app
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt | sort -V | tail -n 1)
+          "$APKSIGNER" verify --print-certs "$APK" | tee certs.txt
+          grep -qi "certificate SHA-256 digest: ${EXPECTED_DIGEST}" certs.txt || { echo "APK signed with a different key"; exit 1; }
+          "$AAPT" dump badging "$APK" | head -n 1 | tee badging.txt
+          grep -q "package: name='com.husseindeeb.dailyroutine'" badging.txt || { echo "Package name changed"; exit 1; }
+        env:
+          EXPECTED_DIGEST: fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c
 
       - name: Name the APK
         run: |

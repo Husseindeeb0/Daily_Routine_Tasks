@@ -1,5 +1,6 @@
 import type { DayKey } from '../domain/date';
 import { addDays } from '../domain/date';
+import { mergeOrder } from '../domain/order';
 import { isDueOn } from '../domain/schedule';
 import { currentStreak } from '../domain/streaks';
 import type { Task, TaskInput, TodayItem } from '../domain/types';
@@ -31,11 +32,19 @@ export function validateTaskInput(input: TaskInput): TaskInput {
   if (input.repeatType === 'weekly' && (input.repeatDays & 127) === 0) {
     throw new ValidationError('Pick at least one day of the week.');
   }
-  if (input.repeatType === 'once' && !input.onceDate) throw new ValidationError('Pick a date for a one-time task.');
+  if (input.onceDate != null && !/^\d{4}-\d{2}-\d{2}$/.test(input.onceDate)) throw new ValidationError('Invalid due date.');
   const target = Math.floor(input.targetCount);
   if (!(target >= 1 && target <= 99)) throw new ValidationError('Times per day must be between 1 and 99.');
   if (input.reminderTime && !/^\d{2}:\d{2}$/.test(input.reminderTime)) throw new ValidationError('Invalid reminder time.');
-  return { ...input, title, notes: input.notes.trim(), targetCount: target };
+  return {
+    ...input,
+    title,
+    notes: input.notes.trim(),
+    targetCount: target,
+    // Only one-time tasks have a due date; only weekly tasks pick days.
+    onceDate: input.repeatType === 'once' ? input.onceDate : null,
+    repeatDays: input.repeatType === 'weekly' ? input.repeatDays : 127,
+  };
 }
 
 export class TaskService {
@@ -66,24 +75,17 @@ export class TaskService {
       const count = countByTask.get(task.id) ?? 0;
       const done = count >= task.targetCount;
       const doneDays = doneByTask.get(task.id) ?? new Set<DayKey>();
-      let overdue = false;
       if (task.repeatType === 'once') {
+        // A one-time task stays on the list until it's done, then leaves it the next day.
         const finishedEarlier = [...doneDays].some((d) => d < today);
         if (finishedEarlier) continue;
-        const isToday = task.onceDate === today;
-        overdue = !!task.onceDate && task.onceDate < today && !done;
-        const finishedToday = done && !!task.onceDate && task.onceDate < today;
-        if (!isToday && !overdue && !finishedToday) continue;
-      } else if (!isDueOn(task, today)) {
+        const upcoming = !done && !!task.onceDate && task.onceDate > today;
+        const overdue = !done && !!task.onceDate && task.onceDate < today;
+        items.push({ task, count, done, overdue, upcoming, streak: 0 });
         continue;
       }
-      items.push({
-        task,
-        count,
-        done,
-        overdue,
-        streak: task.repeatType === 'once' ? 0 : currentStreak(task, doneDays, today),
-      });
+      if (!isDueOn(task, today)) continue;
+      items.push({ task, count, done, overdue: false, upcoming: false, streak: currentStreak(task, doneDays, today) });
     }
     return items;
   }
@@ -172,6 +174,36 @@ export class TaskService {
 
   async reorder(ids: number[]): Promise<void> {
     await this.tasks.reorder(ids);
+  }
+
+  /**
+   * Save a drag and drop: `partIds` is one list on screen (a section, maybe filtered)
+   * in its new order. Everything else keeps its place.
+   */
+  async reorderPart(partIds: number[]): Promise<void> {
+    const all = (await this.tasks.list({ includeArchived: true })).filter((t) => !t.archived).map((t) => t.id);
+    await this.tasks.reorder(mergeOrder(all, partIds));
+  }
+
+  /** One-time tasks that were finished before `today`, newest first, with the day they were done. */
+  async finishedOneTime(today: DayKey): Promise<{ task: Task; doneOn: DayKey }[]> {
+    const [tasks, doneRows] = await Promise.all([this.tasks.list(), this.completions.doneDays()]);
+    const lastDone = new Map<number, DayKey>();
+    for (const r of doneRows) {
+      const prev = lastDone.get(r.taskId);
+      if (!prev || r.day > prev) lastDone.set(r.taskId, r.day);
+    }
+    return tasks
+      .filter((t) => t.repeatType === 'once')
+      .map((t) => ({ task: t, doneOn: lastDone.get(t.id) }))
+      .filter((x): x is { task: Task; doneOn: DayKey } => !!x.doneOn && x.doneOn < today)
+      .sort((a, b) => (a.doneOn < b.doneOn ? 1 : a.doneOn > b.doneOn ? -1 : 0));
+  }
+
+  /** Put a finished one-time task back on the list, unchecked. */
+  async reopen(task: Task): Promise<void> {
+    await this.completions.clearTask(task.id);
+    await this.reminders.syncAll().catch(() => {});
   }
 
   /** First run: add starter categories. */

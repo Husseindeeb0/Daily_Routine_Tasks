@@ -4,7 +4,7 @@ import type { Db } from './types';
  * Schema migrations, applied in order. The schema version lives in PRAGMA user_version.
  * Never edit a migration that has shipped: add a new one instead.
  */
-const MIGRATIONS: string[] = [
+export const MIGRATIONS: string[] = [
   // 1: initial schema
   `
   CREATE TABLE IF NOT EXISTS categories (

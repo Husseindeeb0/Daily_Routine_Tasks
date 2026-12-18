@@ -36,6 +36,14 @@ export class CategoryRepository {
     await this.db.runAsync('DELETE FROM categories WHERE id = ?', [id]);
   }
 
+  async reorder(ids: number[]): Promise<void> {
+    await this.db.withTransactionAsync(async () => {
+      for (let i = 0; i < ids.length; i++) {
+        await this.db.runAsync('UPDATE categories SET sort_order = ? WHERE id = ?', [i, ids[i]]);
+      }
+    });
+  }
+
   async count(): Promise<number> {
     const row = await this.db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM categories', []);
     return row?.n ?? 0;

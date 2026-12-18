@@ -17,7 +17,7 @@ export default function StatsScreen() {
 
   if (!data) return <Screen>{null}</Screen>;
 
-  if (data.activeTasks === 0 && data.totalCompletions === 0) {
+  if (data.activeTasks === 0 && data.totalCompletions === 0 && data.oneTime.open + data.oneTime.doneTotal === 0) {
     return (
       <Screen>
         <T size={28} weight="800">
@@ -40,14 +40,28 @@ export default function StatsScreen() {
         <View style={{ flexDirection: 'row' }}>
           <Stat label="Perfect-day streak" value={`🔥 ${data.perfectStreak}`} sub={`Best ${data.bestPerfectStreak}`} />
           <Stat label="Last 7 days" value={pct(data.rate7)} sub="tasks done" />
-          <Stat label="Last 30 days" value={pct(data.rate30)} sub={`${data.totalCompletions} total`} />
+          <Stat label="Last 30 days" value={pct(data.rate30)} sub={`${data.totalCompletions} done in all`} />
         </View>
         <T tone="muted" size={12} style={{ marginTop: Space.md }}>
-          A perfect day means every task scheduled that day was done. Days with nothing scheduled don&apos;t break a streak.
+          These cover your daily routine. A perfect day means every routine task scheduled that day was done. Days with nothing
+          scheduled don&apos;t break a streak.
         </T>
       </Card>
 
-      <SectionTitle>This week</SectionTitle>
+      {data.oneTime.open + data.oneTime.doneTotal > 0 ? (
+        <>
+          <SectionTitle>One-time to-dos</SectionTitle>
+          <Card>
+            <View style={{ flexDirection: 'row' }}>
+              <Stat label="Still open" value={String(data.oneTime.open)} />
+              <Stat label="Done, last 7 days" value={String(data.oneTime.done7)} />
+              <Stat label="Done in all" value={String(data.oneTime.doneTotal)} />
+            </View>
+          </Card>
+        </>
+      ) : null}
+
+      <SectionTitle>Routine done per day, last 7 days</SectionTitle>
       <Card>
         <DayBars
           data={data.last7.map((d) => ({ day: d.day, value: d.due === 0 ? 0 : d.done / d.due }))}
@@ -65,7 +79,7 @@ export default function StatsScreen() {
 
       {perTask.length > 0 ? (
         <>
-          <SectionTitle>By task (30 days)</SectionTitle>
+          <SectionTitle>By routine task, last 30 days</SectionTitle>
           <Card style={{ paddingVertical: Space.sm }}>
             {perTask.map((s, i) => (
               <View key={s.task.id}>

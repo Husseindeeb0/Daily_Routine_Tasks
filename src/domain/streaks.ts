@@ -90,16 +90,8 @@ export function summarizeDays(
     for (const task of tasks) {
       const t = { ...task, archived: false };
       const isDone = doneByTask.get(task.id)?.has(day) ?? false;
-      if (task.repeatType === 'once') {
-        // A one-off task counts on the day it was done, or on its date if it wasn't.
-        if (isDone) {
-          due++;
-          done++;
-        } else if (task.onceDate === day) {
-          due++;
-        }
-        continue;
-      }
+      // Routine stats cover repeating tasks only; one-time tasks are counted separately.
+      if (task.repeatType === 'once') continue;
       if (isDueOn(t, day)) {
         due++;
         if (isDone) done++;

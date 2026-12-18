@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { Alert, Pressable, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
 
-import { Button, Card, Divider, Field, Screen, SectionTitle, T } from '@/components/ui';
+import { DragHandle, SortableList } from '@/components/SortableList';
+
+import { Button, Card, Field, Screen, SectionTitle, T } from '@/components/ui';
 import { Space, TASK_COLORS, useTheme } from '@/constants/theme';
 import type { Category } from '@/domain/types';
 import { notifyDataChanged, useData } from '@/hooks/dataBus';
@@ -72,24 +74,45 @@ export default function CategoriesScreen() {
       </Card>
 
       <SectionTitle>Your categories</SectionTitle>
-      <Card style={{ paddingVertical: Space.xs }}>
+      <Card style={{ paddingVertical: Space.xs, paddingHorizontal: Space.sm }}>
         {(data ?? []).length === 0 ? (
           <T tone="muted" style={{ paddingVertical: Space.md }}>
             No categories yet.
           </T>
         ) : null}
-        {(data ?? []).map((c, i) => (
-          <View key={c.id}>
-            {i > 0 ? <Divider /> : null}
-            <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: Space.md }}>
-              <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: c.color, marginRight: Space.md }} />
-              <T style={{ flex: 1 }}>{c.name}</T>
+        <SortableList
+          items={data ?? []}
+          keyOf={(c) => c.id}
+          onReorder={async (list) => {
+            await repo.reorder(list.map((c) => c.id));
+            notifyDataChanged();
+          }}
+          renderItem={(c, handle) => (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                paddingVertical: Space.sm,
+                backgroundColor: t.card,
+                borderTopWidth: data?.[0]?.id === c.id ? 0 : StyleSheet.hairlineWidth,
+                borderTopColor: t.border,
+              }}>
+              <DragHandle handle={handle} label={`Hold and drag to move ${c.name}`} />
+              <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: c.color, marginHorizontal: Space.sm }} />
+              <T style={{ flex: 1 }} numberOfLines={1}>
+                {c.name}
+              </T>
               <Button kind="ghost" small title="Edit" onPress={() => startEdit(c)} />
               <Button kind="ghost" small title="Delete" onPress={() => remove(c)} />
             </View>
-          </View>
-        ))}
+          )}
+        />
       </Card>
+      {(data ?? []).length > 1 ? (
+        <T tone="muted" size={12} style={{ marginTop: Space.sm }}>
+          Hold ≡ and drag to reorder. The order shows everywhere you pick a category.
+        </T>
+      ) : null}
     </Screen>
   );
 }
