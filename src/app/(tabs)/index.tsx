@@ -3,8 +3,9 @@ import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 
+import { SortableList } from '@/components/SortableList';
 import { TaskRow } from '@/components/TaskRow';
-import { ActionSheet, Button, Card, Chip, EmptyState, ProgressBar, Screen, type SheetAction, T } from '@/components/ui';
+import { ActionSheet, Button, Card, Chip, EmptyState, ProgressBar, Screen, SectionTitle, type SheetAction, T } from '@/components/ui';
 import { Space, useTheme } from '@/constants/theme';
 import { msUntilNextDay, prettyDay } from '@/domain/date';
 import type { TodayItem } from '@/domain/types';
@@ -48,20 +49,52 @@ export default function TodayScreen() {
   );
 
   const items = useMemo(() => data?.items ?? [], [data]);
-  const categories = data?.categories ?? [];
+  const categories = useMemo(() => data?.categories ?? [], [data]);
   const catById = new Map(categories.map((c) => [c.id, c]));
-  const visible = items.filter((i) => filter === 'all' || i.task.categoryId === filter);
-  const pending = visible.filter((i) => !i.done);
-  const done = visible.filter((i) => i.done);
-  const total = items.length;
-  const doneCount = items.filter((i) => i.done).length;
+
+  // Today's list in three parts: the daily routine, one-time to-dos, and to-dos due later.
+  const sections = useMemo(() => {
+    const visible = items.filter((i) => filter === 'all' || i.task.categoryId === filter);
+    const routine = visible.filter((i) => i.task.repeatType !== 'once');
+    const oneTime = visible.filter((i) => i.task.repeatType === 'once');
+    return {
+      routinePending: routine.filter((i) => !i.done),
+      todoPending: oneTime.filter((i) => !i.done && !i.upcoming),
+      upcoming: oneTime
+        .filter((i) => i.upcoming)
+        .sort((a, b) => (a.task.onceDate ?? '').localeCompare(b.task.onceDate ?? '')),
+      done: visible.filter((i) => i.done),
+    };
+  }, [items, filter]);
+
+  // The progress card counts the daily routine only; to-dos are counted separately.
+  const routineItems = items.filter((i) => i.task.repeatType !== 'once');
+  const total = routineItems.length;
+  const doneCount = routineItems.filter((i) => i.done).length;
+  const todoOpen = items.filter((i) => i.task.repeatType === 'once' && !i.done && !i.upcoming).length;
   const usedCategories = categories.filter((c) => items.some((i) => i.task.categoryId === c.id));
+
+  async function reorder(part: TodayItem[]) {
+    await services.tasks.reorderPart(part.map((i) => i.task.id));
+    notifyDataChanged();
+  }
+
+  const row = (item: TodayItem, handle?: Parameters<typeof TaskRow>[0]['handle']) => (
+    <TaskRow
+      key={item.task.id}
+      item={item}
+      category={item.task.categoryId != null ? catById.get(item.task.categoryId) : undefined}
+      onTap={() => tap(item)}
+      onLongPress={() => setSheetFor(item)}
+      handle={handle}
+    />
+  );
 
   async function tap(item: TodayItem) {
     const next = await services.tasks.tap(item.task, today);
     const finished = next >= item.task.targetCount;
     Haptics.impactAsync(finished ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    if (finished && doneCount + 1 === total && !item.done) {
+    if (finished && item.task.repeatType !== 'once' && doneCount + 1 === total && !item.done) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     }
     notifyDataChanged();
@@ -74,7 +107,12 @@ export default function TodayScreen() {
       if (!item.done) list.push({ label: 'Mark as done', onPress: () => services.tasks.markDone(task, today).then(notifyDataChanged) });
       if (item.count > 0) list.push({ label: 'Undo one', onPress: () => services.tasks.decrement(task, today).then(notifyDataChanged) });
     }
-    if (item.count > 0) list.push({ label: 'Uncheck for today', onPress: () => services.tasks.reset(task, today).then(notifyDataChanged) });
+    if (item.count > 0) {
+      list.push({
+        label: task.repeatType === 'once' ? 'Mark as not done' : 'Uncheck for today',
+        onPress: () => services.tasks.reset(task, today).then(notifyDataChanged),
+      });
+    }
     list.push({ label: 'Archive', onPress: () => services.tasks.setArchived(task.id, true).then(notifyDataChanged) });
     list.push({
       label: 'Delete',
@@ -113,7 +151,7 @@ export default function TodayScreen() {
         <Card style={{ marginTop: Space.lg }}>
           <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' }}>
             <T size={22} weight="800">
-              {doneCount} of {total} done
+              {doneCount} of {total} daily tasks done
             </T>
             <T tone="accent" size={18} weight="800">
               {Math.round((doneCount / total) * 100)}%
@@ -123,7 +161,8 @@ export default function TodayScreen() {
             <ProgressBar value={doneCount / total} color={allDone ? t.success : t.accent} />
           </View>
           <T tone="muted" size={13} style={{ marginTop: Space.sm }}>
-            {allDone ? 'Everything done today 🎉 ' : ''}Tasks uncheck themselves in {countdown}.
+            {allDone ? 'Your routine is done for today 🎉 ' : ''}Daily tasks uncheck themselves in {countdown}.
+            {todoOpen > 0 ? ` ${todoOpen} to-do${todoOpen === 1 ? '' : 's'} open.` : ''}
           </T>
         </Card>
       ) : null}
@@ -138,42 +177,53 @@ export default function TodayScreen() {
       ) : null}
 
       <View style={{ marginTop: Space.md }}>
-        {pending.map((item) => (
-          <TaskRow
-            key={item.task.id}
-            item={item}
-            category={item.task.categoryId != null ? catById.get(item.task.categoryId) : undefined}
-            onTap={() => tap(item)}
-            onLongPress={() => setSheetFor(item)}
-          />
-        ))}
+        {sections.routinePending.length > 0 ? (
+          <>
+            <SectionTitle>Daily routine</SectionTitle>
+            <SortableList
+              items={sections.routinePending}
+              keyOf={(i) => i.task.id}
+              onReorder={reorder}
+              renderItem={(item, handle) => row(item, handle)}
+            />
+          </>
+        ) : null}
 
-        {done.length > 0 ? (
+        {sections.todoPending.length > 0 ? (
+          <>
+            <SectionTitle>To-do</SectionTitle>
+            <SortableList
+              items={sections.todoPending}
+              keyOf={(i) => i.task.id}
+              onReorder={reorder}
+              renderItem={(item, handle) => row(item, handle)}
+            />
+          </>
+        ) : null}
+
+        {sections.done.length > 0 ? (
           <Pressable
             onPress={() => updateSetting('hideCompleted', !settings.hideCompleted)}
             style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: Space.md, marginBottom: Space.sm }}>
             <T tone="secondary" size={13} weight="600" style={{ textTransform: 'uppercase', letterSpacing: 0.6 }}>
-              Done ({done.length})
+              Done today ({sections.done.length})
             </T>
             <T tone="accent" size={13} weight="600">
               {settings.hideCompleted ? 'Show' : 'Hide'}
             </T>
           </Pressable>
         ) : null}
-        {!settings.hideCompleted
-          ? done.map((item) => (
-              <TaskRow
-                key={item.task.id}
-                item={item}
-                category={item.task.categoryId != null ? catById.get(item.task.categoryId) : undefined}
-                onTap={() => tap(item)}
-                onLongPress={() => setSheetFor(item)}
-              />
-            ))
-          : null}
+        {!settings.hideCompleted ? sections.done.map((item) => row(item)) : null}
+
+        {sections.upcoming.length > 0 ? (
+          <>
+            <SectionTitle>Coming up</SectionTitle>
+            {sections.upcoming.map((item) => row(item))}
+          </>
+        ) : null}
       </View>
 
-      {data && total === 0 ? (
+      {data && items.length === 0 ? (
         data.anyTasks ? (
           <EmptyState emoji="🌤️" title="Nothing scheduled today" body="Enjoy the free day, or add a task." />
         ) : (
@@ -195,9 +245,9 @@ export default function TodayScreen() {
         )
       ) : null}
 
-      {total > 0 ? (
+      {items.length > 0 ? (
         <T tone="muted" size={12} style={{ textAlign: 'center', marginTop: Space.lg }}>
-          Tap to check. Long press for more.
+          Tap to check. Long press for more. Hold ≡ and drag to reorder.
         </T>
       ) : null}
 

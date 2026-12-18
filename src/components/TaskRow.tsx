@@ -1,7 +1,9 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Radius, Space, useTheme } from '../constants/theme';
+import { formatTimeOfDay, prettyDay } from '../domain/date';
 import type { Category, TodayItem } from '../domain/types';
+import { DragHandle, type DragHandleProps } from './SortableList';
 import { T } from './ui';
 
 export function TaskRow({
@@ -9,20 +11,25 @@ export function TaskRow({
   category,
   onTap,
   onLongPress,
+  handle,
 }: {
   item: TodayItem;
   category?: Category;
   onTap: () => void;
   onLongPress: () => void;
+  /** Show a drag grip on the left. */
+  handle?: DragHandleProps;
 }) {
   const t = useTheme();
-  const { task, count, done, overdue, streak } = item;
+  const { task, count, done, overdue, upcoming, streak } = item;
   const counted = task.targetCount > 1;
   const meta: string[] = [];
   if (category) meta.push(category.name);
   if (counted) meta.push(`${count}/${task.targetCount}`);
-  if (task.reminderTime) meta.push(`⏰ ${task.reminderTime}`);
-  if (overdue) meta.push('Overdue');
+  if (task.repeatType === 'once' && task.onceDate && !done) {
+    meta.push(overdue ? `Overdue, was due ${prettyDay(task.onceDate)}` : upcoming ? `Due ${prettyDay(task.onceDate)}` : 'Due today');
+  }
+  if (task.reminderTime) meta.push(`⏰ ${formatTimeOfDay(task.reminderTime)}`);
 
   return (
     <Pressable
@@ -36,7 +43,9 @@ export function TaskRow({
       style={({ pressed }) => [
         styles.row,
         { backgroundColor: t.card, borderColor: t.border, opacity: pressed ? 0.85 : 1 },
+        handle ? { paddingLeft: Space.xs } : null,
       ]}>
+      {handle ? <DragHandle handle={handle} label={`Hold and drag to move ${task.title}`} /> : null}
       <View style={[styles.icon, { backgroundColor: `${task.color}22` }]}>
         <Text style={{ fontSize: 22 }}>{task.icon}</Text>
       </View>
