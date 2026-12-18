@@ -97,3 +97,23 @@ export function minutesToTime(min: number): string {
   const m = ((min % 1440) + 1440) % 1440;
   return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
 }
+
+/** Minutes after midnight as a 12-hour clock time, e.g. 0 -> "12:00 AM", 1290 -> "9:30 PM". */
+export function formatClock(min: number): string {
+  const m = ((Math.round(min) % 1440) + 1440) % 1440;
+  const h24 = Math.floor(m / 60);
+  const suffix = h24 < 12 ? 'AM' : 'PM';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h12}:${pad(m % 60)} ${suffix}`;
+}
+
+/** A stored "HH:MM" (24-hour) time shown with AM/PM. */
+export function formatTimeOfDay(hhmm: string): string {
+  return formatClock(timeToMinutes(hhmm));
+}
+
+/** An epoch-ms moment shown as a 12-hour clock time in local time. */
+export function formatClockMs(ms: number): string {
+  const d = new Date(ms);
+  return formatClock(d.getHours() * 60 + d.getMinutes());
+}

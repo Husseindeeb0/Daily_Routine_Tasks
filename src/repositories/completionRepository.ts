@@ -68,6 +68,11 @@ export class CompletionRepository {
     );
   }
 
+  /** Remove every check mark of one task (used to reopen a finished one-time task). */
+  async clearTask(taskId: number): Promise<void> {
+    await this.db.runAsync('DELETE FROM completions WHERE task_id = ?', [taskId]);
+  }
+
   async getCount(taskId: number, day: DayKey): Promise<number> {
     const row = await this.db.getFirstAsync<{ count: number }>(
       'SELECT count FROM completions WHERE task_id = ? AND day = ?',

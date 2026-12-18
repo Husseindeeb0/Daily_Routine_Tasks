@@ -19,7 +19,7 @@ export interface Task {
   repeatType: RepeatType;
   /** Bitmask of weekdays for 'weekly' (bit 0 = Sunday ... bit 6 = Saturday). */
   repeatDays: number;
-  /** Day key for 'once' tasks. */
+  /** Optional due date for 'once' (one-time) tasks; null means no date. */
   onceDate: DayKey | null;
   /** How many times per day (e.g. 8 glasses of water). 1 = a plain checkbox. */
   targetCount: number;
@@ -47,7 +47,10 @@ export interface TodayItem {
   task: Task;
   count: number;
   done: boolean;
+  /** A one-time task whose due date has passed and isn't done. */
   overdue: boolean;
+  /** A one-time task due on a later day (shown under "Coming up", not counted today). */
+  upcoming: boolean;
   streak: number;
 }
 

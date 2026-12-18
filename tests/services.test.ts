@@ -54,6 +54,19 @@ describe('daily reset', () => {
     assert.equal(o.totalCompletions, 1);
   });
 
+  it('statistics keep one-time tasks apart from the daily routine', async () => {
+    const routine = await tasks.create(base, '2026-12-12');
+    const todo = await tasks.create({ ...base, title: 'Buy gift', repeatType: 'once' }, '2026-12-12');
+    await tasks.create({ ...base, title: 'Renew card', repeatType: 'once' }, '2026-12-12');
+    await tasks.tap((await tasks.get(routine))!, '2026-12-12');
+    await tasks.tap((await tasks.get(todo))!, '2026-12-12');
+    const o = await stats.overview('2026-12-12');
+    assert.equal(o.activeTasks, 1);
+    assert.equal(o.today.due, 1);
+    assert.equal(o.today.done, 1);
+    assert.deepEqual(o.oneTime, { open: 1, done7: 1, doneTotal: 1 });
+  });
+
   it('counted tasks add up and start over after the target', async () => {
     const id = await tasks.create({ ...base, title: 'Water', targetCount: 3 }, '2026-12-12');
     const task = (await tasks.get(id))!;
@@ -68,12 +81,52 @@ describe('daily reset', () => {
 
   it('one-time tasks show until done, then disappear', async () => {
     const id = await tasks.create({ ...base, title: 'Pay bill', repeatType: 'once', onceDate: '2026-12-12' }, '2026-12-10');
-    assert.equal((await tasks.getToday('2026-12-11')).length, 0);
+    const early = await tasks.getToday('2026-12-11');
+    assert.equal(early.length, 1);
+    assert.equal(early[0].upcoming, true);
+    assert.equal(early[0].overdue, false);
     const overdue = await tasks.getToday('2026-12-13');
     assert.equal(overdue[0].overdue, true);
     await tasks.tap((await tasks.get(id))!, '2026-12-13');
     assert.equal((await tasks.getToday('2026-12-13'))[0].done, true);
     assert.equal((await tasks.getToday('2026-12-14')).length, 0);
+  });
+
+  it('one-time tasks without a date stay on the list until done, and can be reopened', async () => {
+    const id = await tasks.create({ ...base, title: 'Call bank', repeatType: 'once', onceDate: null, repeatDays: 5, targetCount: 1 }, '2026-12-10');
+    const t = (await tasks.get(id))!;
+    assert.equal(t.onceDate, null);
+    assert.equal(t.repeatDays, 127);
+    for (const day of ['2026-12-10', '2026-12-20']) {
+      const items = await tasks.getToday(day);
+      assert.equal(items.length, 1);
+      assert.equal(items[0].upcoming, false);
+      assert.equal(items[0].overdue, false);
+    }
+    await tasks.tap(t, '2026-12-20');
+    assert.equal((await tasks.getToday('2026-12-21')).length, 0);
+    const finished = await tasks.finishedOneTime('2026-12-21');
+    assert.deepEqual(finished.map((f) => [f.task.title, f.doneOn]), [['Call bank', '2026-12-20']]);
+    await tasks.reopen(t);
+    assert.equal((await tasks.getToday('2026-12-21')).length, 1);
+    assert.equal((await tasks.finishedOneTime('2026-12-21')).length, 0);
+  });
+
+  it('a daily task never gets a due date', async () => {
+    const id = await tasks.create({ ...base, onceDate: '2026-12-12' }, '2026-12-10');
+    assert.equal((await tasks.get(id))!.onceDate, null);
+  });
+
+  it('rejects a badly formed due date', async () => {
+    await assert.rejects(tasks.create({ ...base, repeatType: 'once', onceDate: '12/12/2026' }, '2026-12-12'));
+  });
+
+  it('reorders just the dragged section and keeps the rest in place', async () => {
+    const ids: number[] = [];
+    for (const title of ['A', 'B', 'C', 'D']) ids.push(await tasks.create({ ...base, title }, '2026-12-12'));
+    // The visible section is B, D (say A and C are filtered out). Drag D above B.
+    await tasks.reorderPart([ids[3], ids[1]]);
+    assert.deepEqual((await tasks.list()).map((t) => t.title), ['A', 'D', 'C', 'B']);
   });
 
   it('rejects bad input', async () => {

@@ -1,4 +1,4 @@
-import { type DayKey, weekdayOf } from './date';
+import { type DayKey, prettyDay, weekdayOf } from './date';
 import type { Task } from './types';
 
 export function hasDay(mask: number, weekday: number): boolean {
@@ -24,9 +24,14 @@ export function isDueOn(task: Pick<Task, 'repeatType' | 'repeatDays' | 'onceDate
   }
 }
 
+/** Daily routine tasks repeat (every day or on chosen weekdays); one-time tasks are done once. */
+export function isRoutine(task: Pick<Task, 'repeatType'>): boolean {
+  return task.repeatType !== 'once';
+}
+
 export function describeRepeat(task: Pick<Task, 'repeatType' | 'repeatDays' | 'onceDate'>): string {
   if (task.repeatType === 'daily') return 'Every day';
-  if (task.repeatType === 'once') return task.onceDate ? `Once on ${task.onceDate}` : 'Once';
+  if (task.repeatType === 'once') return task.onceDate ? `Due ${prettyDay(task.onceDate)}` : 'One-time';
   const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   if (task.repeatDays === 0b0111110) return 'Weekdays';
   if (task.repeatDays === 0b1000001) return 'Weekends';
