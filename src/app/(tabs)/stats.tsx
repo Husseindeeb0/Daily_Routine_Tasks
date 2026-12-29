@@ -1,7 +1,8 @@
 import { router } from 'expo-router';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import { DayBars, Heatmap, Legend } from '@/components/Charts';
+import { Icon, TaskIcon } from '@/components/Icon';
 import { Card, Divider, EmptyState, ProgressBar, Screen, SectionTitle, Stat, T } from '@/components/ui';
 import { Space, useTheme } from '@/constants/theme';
 import { describeRepeat } from '@/domain/schedule';
@@ -17,13 +18,13 @@ export default function StatsScreen() {
 
   if (!data) return <Screen>{null}</Screen>;
 
-  if (data.activeTasks === 0 && data.totalCompletions === 0 && data.oneTime.open + data.oneTime.doneTotal === 0) {
+  if (data.activeTasks === 0 && data.totalCompletions === 0 && data.longTerm.open + data.longTerm.doneTotal === 0) {
     return (
       <Screen>
         <T size={28} weight="800">
           Statistics
         </T>
-        <EmptyState emoji="📊" title="No history yet" body="Check off a few tasks and your streaks and progress show up here." />
+        <EmptyState icon="chart-box-outline" title="No history yet" body="Check off a few tasks and your streaks and progress show up here." />
       </Screen>
     );
   }
@@ -38,7 +39,7 @@ export default function StatsScreen() {
 
       <Card style={{ marginTop: Space.lg }}>
         <View style={{ flexDirection: 'row' }}>
-          <Stat label="Perfect-day streak" value={`🔥 ${data.perfectStreak}`} sub={`Best ${data.bestPerfectStreak}`} />
+          <Stat label="Perfect-day streak" icon={<Icon name="fire" size={24} color={t.warning} />} value={String(data.perfectStreak)} sub={`Best ${data.bestPerfectStreak}`} />
           <Stat label="Last 7 days" value={pct(data.rate7)} sub="tasks done" />
           <Stat label="Last 30 days" value={pct(data.rate30)} sub={`${data.totalCompletions} done in all`} />
         </View>
@@ -48,14 +49,14 @@ export default function StatsScreen() {
         </T>
       </Card>
 
-      {data.oneTime.open + data.oneTime.doneTotal > 0 ? (
+      {data.longTerm.open + data.longTerm.doneTotal > 0 ? (
         <>
-          <SectionTitle>One-time to-dos</SectionTitle>
+          <SectionTitle>Long-term tasks</SectionTitle>
           <Card>
             <View style={{ flexDirection: 'row' }}>
-              <Stat label="Still open" value={String(data.oneTime.open)} />
-              <Stat label="Done, last 7 days" value={String(data.oneTime.done7)} />
-              <Stat label="Done in all" value={String(data.oneTime.doneTotal)} />
+              <Stat label="Still open" value={String(data.longTerm.open)} />
+              <Stat label="Ended, last 7 days" value={String(data.longTerm.done7)} />
+              <Stat label="Ended in all" value={String(data.longTerm.doneTotal)} />
             </View>
           </Card>
         </>
@@ -86,8 +87,8 @@ export default function StatsScreen() {
                 {i > 0 ? <Divider /> : null}
                 <Pressable onPress={() => router.push(`/task/${s.task.id}`)} style={{ paddingVertical: Space.md }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <Text style={{ fontSize: 20, marginRight: Space.sm }}>{s.task.icon}</Text>
-                    <View style={{ flex: 1 }}>
+                    <TaskIcon icon={s.task.icon} color={s.task.color} size={34} />
+                    <View style={{ flex: 1, marginLeft: Space.md }}>
                       <T weight="600" numberOfLines={1}>
                         {s.task.title}
                       </T>

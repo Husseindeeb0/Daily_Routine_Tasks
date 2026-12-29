@@ -110,16 +110,16 @@ export default function SettingsScreen() {
 
       <SectionTitle>Organize</SectionTitle>
       <Card style={{ paddingVertical: Space.xs }}>
-        <NavRow label="All tasks, order and archive" onPress={() => router.push('/tasks')} />
+        <NavRow icon="format-list-checks" label="All tasks, order and archive" onPress={() => router.push('/tasks')} />
         <Divider />
-        <NavRow label="Categories" onPress={() => router.push('/categories')} />
+        <NavRow icon="tag-multiple-outline" label="Categories" onPress={() => router.push('/categories')} />
       </Card>
 
       <SectionTitle>Your data</SectionTitle>
       <Card style={{ paddingVertical: Space.xs }}>
-        <NavRow label="Export a backup" onPress={exportBackup} />
+        <NavRow icon="upload-outline" label="Export a backup" onPress={exportBackup} />
         <Divider />
-        <NavRow label="Restore from a backup" onPress={importBackup} danger />
+        <NavRow icon="backup-restore" label="Restore from a backup" onPress={importBackup} danger />
       </Card>
       <T tone="muted" size={12} style={{ marginTop: Space.sm, paddingHorizontal: 2 }}>
         Everything is stored only on this phone, in a local database. Nothing is sent anywhere. Uninstalling the app deletes it,

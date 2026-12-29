@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Pressable, Switch, View } from 'react-native';
 
 import { DayBars } from '@/components/Charts';
+import { Icon } from '@/components/Icon';
 import { Button, Card, Chip, Divider, EmptyState, ProgressBar, Screen, SectionTitle, T, ToggleRow } from '@/components/ui';
 import { Space, useTheme } from '@/constants/theme';
 import { formatClock, formatClockMs } from '@/domain/date';
@@ -140,9 +141,12 @@ export default function BlockerScreen() {
       <Card>
         {focusOn ? (
           <>
-            <T size={18} weight="700">
-              🎯 Focusing until {clock(settings.focusUntil)}
-            </T>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: Space.sm }}>
+              <Icon name="target" size={24} color={t.accent} />
+              <T size={18} weight="700">
+                Focusing until {clock(settings.focusUntil)}
+              </T>
+            </View>
             <T tone="secondary" style={{ marginTop: 4, marginBottom: Space.md }}>
               Every website on your list is blocked, including ones with time left.
             </T>
@@ -166,7 +170,7 @@ export default function BlockerScreen() {
       {sites.length === 0 ? (
         <Card>
           <EmptyState
-            emoji="🛡️"
+            icon="shield-lock-outline"
             title="No websites yet"
             body="Add sites like youtube.com or instagram.com. Subdomains (m., www.) are covered too."
             action={<Button title="Add a website" onPress={() => router.push('/site/new')} />}

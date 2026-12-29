@@ -2,16 +2,16 @@
   "expo": {
     "name": "Daily Routine",
     "slug": "daily-routine",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "dailyroutine",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "com.husseindeeb.dailyroutine",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
-        "backgroundColor": "#E4EBFF",
+        "backgroundColor": "#4F5BEB",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -32,6 +32,7 @@
       [
         "expo-notifications",
         {
+          "icon": "./assets/images/notification-icon.png",
           "color": "#4F7CFF"
         }
       ],
@@ -40,7 +41,7 @@
         {
           "backgroundColor": "#F6F7FB",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76,
+          "imageWidth": 110,
           "dark": {
             "backgroundColor": "#0E1016"
           }

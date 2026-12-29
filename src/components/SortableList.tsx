@@ -1,5 +1,5 @@
 /**
- * A list you reorder by dragging. Hold a row's handle (≡), move it up or down, and let go.
+ * A list you reorder by dragging. Hold a row's handle, move it up or down, and let go.
  *
  * Built on React Native's own PanResponder and Animated, so it needs no extra native code.
  * While a row is held the screen stops scrolling (see useScrollLock in ui.tsx).
@@ -7,10 +7,11 @@
  */
 import * as Haptics from 'expo-haptics';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Animated, type GestureResponderHandlers, PanResponder, type PanResponderInstance, Text, View } from 'react-native';
+import { Animated, type GestureResponderHandlers, PanResponder, type PanResponderInstance, View } from 'react-native';
 
 import { useTheme } from '../constants/theme';
 import { dropIndex, moveItem } from '../domain/order';
+import { Icon } from './Icon';
 import { useScrollLock } from './ui';
 
 type Key = string | number;
@@ -172,7 +173,7 @@ export function SortableList<T>({
   );
 }
 
-/** The ≡ grip a row shows; hold it to drag the row. */
+/** The grip a row shows; hold it to drag the row. */
 export function DragHandle({ handle, label }: { handle: DragHandleProps; label?: string }) {
   const t = useTheme();
   return (
@@ -181,7 +182,7 @@ export function DragHandle({ handle, label }: { handle: DragHandleProps; label?:
       accessibilityLabel={label ?? 'Hold and drag to reorder'}
       hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
       style={{ paddingHorizontal: 6, paddingVertical: 8, justifyContent: 'center', alignItems: 'center' }}>
-      <Text style={{ color: t.textMuted, fontSize: 20, lineHeight: 22, fontWeight: '700' }}>≡</Text>
+      <Icon name="drag-vertical" size={22} color={t.textMuted} />
     </View>
   );
 }

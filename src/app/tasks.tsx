@@ -1,11 +1,13 @@
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
+import { confirmEnd } from '@/components/confirmEnd';
+import { TaskIcon } from '@/components/Icon';
 import { DragHandle, type DragHandleProps, SortableList } from '@/components/SortableList';
-import { Button, Card, EmptyState, Screen, SectionTitle, T } from '@/components/ui';
+import { Button, Card, EmptyState, NavRow, Screen, SectionTitle, T } from '@/components/ui';
 import { Space, useTheme } from '@/constants/theme';
-import { formatTimeOfDay, prettyDay } from '@/domain/date';
+import { formatTimeOfDay } from '@/domain/date';
 import { describeRepeat } from '@/domain/schedule';
 import type { Task } from '@/domain/types';
 import { notifyDataChanged, useData } from '@/hooks/dataBus';
@@ -15,16 +17,19 @@ export default function AllTasksScreen() {
   const t = useTheme();
   const { services, today } = useApp();
   const { data } = useData(
-    async () => ({ all: await services.tasks.list(true), finished: await services.tasks.finishedOneTime(today) }),
-    [today],
+    () => services.tasks.list(true),
+    [],
   );
-  const all = data?.all ?? [];
-  const finished = data?.finished ?? [];
-  const finishedIds = new Set(finished.map((f) => f.task.id));
+  const all = data ?? [];
   const active = all.filter((x) => !x.archived);
   const routine = active.filter((x) => x.repeatType !== 'once');
-  const todo = active.filter((x) => x.repeatType === 'once' && !finishedIds.has(x.id));
+  const longTerm = active.filter((x) => x.repeatType === 'once');
   const archived = all.filter((x) => x.archived);
+
+  function openHistory() {
+    router.dismissAll(); // back to the tabs
+    router.navigate('/history');
+  }
 
   async function reorder(part: Task[]) {
     await services.tasks.reorderPart(part.map((x) => x.id));
@@ -34,13 +39,13 @@ export default function AllTasksScreen() {
   const details = (task: Task) =>
     [
       describeRepeat(task),
-      task.targetCount > 1 ? `${task.targetCount}× a day` : '',
-      task.reminderTime ? `⏰ ${formatTimeOfDay(task.reminderTime)}` : '',
+      task.repeatType !== 'once' && task.targetCount > 1 ? `${task.targetCount}× a day` : '',
+      task.reminderTime ? `Reminder ${formatTimeOfDay(task.reminderTime)}` : '',
     ]
       .filter(Boolean)
       .join(' · ');
 
-  const row = (task: Task, first: boolean, opts: { handle?: DragHandleProps; right?: ReactNode; sub?: string }) => (
+  const row = (task: Task, first: boolean, opts: { handle?: DragHandleProps; right?: ReactNode }) => (
     <View
       key={task.id}
       style={{
@@ -53,13 +58,15 @@ export default function AllTasksScreen() {
       }}>
       {opts.handle ? <DragHandle handle={opts.handle} label={`Hold and drag to move ${task.title}`} /> : null}
       <Pressable style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }} onPress={() => router.push(`/task/${task.id}`)}>
-        <Text style={{ fontSize: 22, marginHorizontal: Space.sm }}>{task.icon}</Text>
+        <View style={{ marginHorizontal: Space.sm }}>
+          <TaskIcon icon={task.icon} color={task.color} size={36} muted={task.archived} />
+        </View>
         <View style={{ flex: 1 }}>
           <T weight="600" numberOfLines={1}>
             {task.title}
           </T>
           <T tone="muted" size={12} numberOfLines={2}>
-            {opts.sub ?? details(task)}
+            {details(task)}
           </T>
         </View>
       </Pressable>
@@ -73,7 +80,18 @@ export default function AllTasksScreen() {
         items={list}
         keyOf={(x) => x.id}
         onReorder={reorder}
-        renderItem={(task, handle) => row(task, list[0]?.id === task.id, { handle })}
+        renderItem={(task, handle) => row(task, list[0]?.id === task.id, {
+            handle,
+            right: (
+              <Button
+                kind="ghost"
+                small
+                icon="flag-checkered"
+                title="End"
+                onPress={() => confirmEnd(task, () => services.tasks.end(task.id, today).then(notifyDataChanged))}
+              />
+            ),
+          })}
       />
     </Card>
   );
@@ -81,7 +99,7 @@ export default function AllTasksScreen() {
   return (
     <Screen>
       {data && all.length === 0 ? (
-        <EmptyState emoji="📝" title="No tasks yet" action={<Button title="Add a task" onPress={() => router.push('/task/new')} />} />
+        <EmptyState icon="clipboard-text-outline" title="No tasks yet" action={<Button title="Add a task" onPress={() => router.push('/task/new')} />} />
       ) : null}
 
       {routine.length > 0 ? (
@@ -93,35 +111,25 @@ export default function AllTasksScreen() {
         </>
       ) : null}
 
-      {todo.length > 0 ? (
+      {longTerm.length > 0 ? (
         <>
           <SectionTitle right={routine.length === 0 ? <Button kind="ghost" small title="+ New" onPress={() => router.push('/task/new')} /> : undefined}>
-            One-time to-dos ({todo.length})
+            Long-term tasks ({longTerm.length})
           </SectionTitle>
-          {sortable(todo)}
+          {sortable(longTerm)}
         </>
       ) : null}
 
-      {routine.length > 0 || todo.length > 0 ? (
+      {routine.length > 0 || longTerm.length > 0 ? (
         <T tone="muted" size={12} style={{ marginTop: Space.sm }}>
-          Hold ≡ and drag to set the order on your Today list.
+          Hold the dots and drag to set the order on your Today list.
         </T>
       ) : null}
 
-      {finished.length > 0 ? (
-        <>
-          <SectionTitle>Finished one-time tasks ({finished.length})</SectionTitle>
-          <Card style={{ paddingVertical: Space.xs, paddingHorizontal: Space.sm }}>
-            {finished.map((f, i) =>
-              row(f.task, i === 0, {
-                sub: `Done ${prettyDay(f.doneOn)}`,
-                right: (
-                  <Button kind="ghost" small title="Reopen" onPress={() => services.tasks.reopen(f.task).then(notifyDataChanged)} />
-                ),
-              }),
-            )}
-          </Card>
-        </>
+      {data && all.length > 0 ? (
+        <Card style={{ marginTop: Space.lg, paddingVertical: Space.xs }}>
+          <NavRow icon="flag-checkered" label="Ended tasks are in History" onPress={openHistory} />
+        </Card>
       ) : null}
 
       {archived.length > 0 ? (
