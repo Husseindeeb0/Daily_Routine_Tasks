@@ -1,9 +1,10 @@
 import type { DayKey } from '../domain/date';
-import { addDays } from '../domain/date';
+import { addDays, daysBetween } from '../domain/date';
 import { mergeOrder } from '../domain/order';
-import { isDueOn } from '../domain/schedule';
+import { icon } from '../domain/icons';
+import { isDueOn, isRoutine } from '../domain/schedule';
 import { currentStreak } from '../domain/streaks';
-import type { Task, TaskInput, TodayItem } from '../domain/types';
+import type { EndedTask, Task, TaskInput, TodayItem } from '../domain/types';
 import type { CategoryRepository } from '../repositories/categoryRepository';
 import type { CompletionRepository } from '../repositories/completionRepository';
 import type { TaskRepository } from '../repositories/taskRepository';
@@ -19,10 +20,10 @@ export const DEFAULT_CATEGORIES: { name: string; color: string }[] = [
 ];
 
 export const EXAMPLE_ROUTINE: Omit<TaskInput, 'categoryId'>[] = [
-  { title: 'Drink water', notes: '', icon: '💧', color: '#38BDF8', repeatType: 'daily', repeatDays: 127, onceDate: null, targetCount: 8, reminderTime: null },
-  { title: 'Morning exercise', notes: '', icon: '🏃', color: '#22C55E', repeatType: 'daily', repeatDays: 127, onceDate: null, targetCount: 1, reminderTime: null },
-  { title: 'Read 20 minutes', notes: '', icon: '📚', color: '#A855F7', repeatType: 'daily', repeatDays: 127, onceDate: null, targetCount: 1, reminderTime: null },
-  { title: 'Plan tomorrow', notes: '', icon: '📝', color: '#F59E0B', repeatType: 'daily', repeatDays: 127, onceDate: null, targetCount: 1, reminderTime: null },
+  { title: 'Drink water', notes: '', icon: icon('water'), color: '#38BDF8', repeatType: 'daily', repeatDays: 127, onceDate: null, targetCount: 8, reminderTime: null },
+  { title: 'Morning exercise', notes: '', icon: icon('run'), color: '#22C55E', repeatType: 'daily', repeatDays: 127, onceDate: null, targetCount: 1, reminderTime: null },
+  { title: 'Read 20 minutes', notes: '', icon: icon('book-open-page-variant'), color: '#A855F7', repeatType: 'daily', repeatDays: 127, onceDate: null, targetCount: 1, reminderTime: null },
+  { title: 'Plan tomorrow', notes: '', icon: icon('notebook'), color: '#F59E0B', repeatType: 'daily', repeatDays: 127, onceDate: null, targetCount: 1, reminderTime: null },
 ];
 
 export function validateTaskInput(input: TaskInput): TaskInput {
@@ -41,7 +42,7 @@ export function validateTaskInput(input: TaskInput): TaskInput {
     title,
     notes: input.notes.trim(),
     targetCount: target,
-    // Only one-time tasks have a due date; only weekly tasks pick days.
+    // Only long-term tasks have a due date; only weekly tasks pick days.
     onceDate: input.repeatType === 'once' ? input.onceDate : null,
     repeatDays: input.repeatType === 'weekly' ? input.repeatDays : 127,
   };
@@ -76,12 +77,10 @@ export class TaskService {
       const done = count >= task.targetCount;
       const doneDays = doneByTask.get(task.id) ?? new Set<DayKey>();
       if (task.repeatType === 'once') {
-        // A one-time task stays on the list until it's done, then leaves it the next day.
-        const finishedEarlier = [...doneDays].some((d) => d < today);
-        if (finishedEarlier) continue;
-        const upcoming = !done && !!task.onceDate && task.onceDate > today;
-        const overdue = !done && !!task.onceDate && task.onceDate < today;
-        items.push({ task, count, done, overdue, upcoming, streak: 0 });
+        // A long-term task has no daily check mark: it stays on the list, day after day, until it's ended.
+        const upcoming = !!task.onceDate && task.onceDate > today;
+        const overdue = !!task.onceDate && task.onceDate < today;
+        items.push({ task, count: 0, done: false, overdue, upcoming, streak: 0 });
         continue;
       }
       if (!isDueOn(task, today)) continue;
@@ -131,6 +130,7 @@ export class TaskService {
 
   // ---- managing tasks ----
 
+  /** Active tasks, and archived ones if asked. Ended tasks are in history(). */
   list(includeArchived = false): Promise<Task[]> {
     return this.tasks.list({ includeArchived });
   }
@@ -181,29 +181,37 @@ export class TaskService {
    * in its new order. Everything else keeps its place.
    */
   async reorderPart(partIds: number[]): Promise<void> {
-    const all = (await this.tasks.list({ includeArchived: true })).filter((t) => !t.archived).map((t) => t.id);
+    const all = (await this.tasks.list()).map((t) => t.id);
     await this.tasks.reorder(mergeOrder(all, partIds));
   }
 
-  /** One-time tasks that were finished before `today`, newest first, with the day they were done. */
-  async finishedOneTime(today: DayKey): Promise<{ task: Task; doneOn: DayKey }[]> {
-    const [tasks, doneRows] = await Promise.all([this.tasks.list(), this.completions.doneDays()]);
-    const lastDone = new Map<number, DayKey>();
-    for (const r of doneRows) {
-      const prev = lastDone.get(r.taskId);
-      if (!prev || r.day > prev) lastDone.set(r.taskId, r.day);
-    }
-    return tasks
-      .filter((t) => t.repeatType === 'once')
-      .map((t) => ({ task: t, doneOn: lastDone.get(t.id) }))
-      .filter((x): x is { task: Task; doneOn: DayKey } => !!x.doneOn && x.doneOn < today)
-      .sort((a, b) => (a.doneOn < b.doneOn ? 1 : a.doneOn > b.doneOn ? -1 : 0));
+  /**
+   * End a task for good. It leaves every active list, never comes back on a new day, stops
+   * reminding, and moves to History. Its check marks are kept.
+   */
+  async end(id: number, today: DayKey, now = new Date()): Promise<void> {
+    await this.tasks.end(id, today, now);
+    await this.reminders.syncAll().catch(() => {});
   }
 
-  /** Put a finished one-time task back on the list, unchecked. */
-  async reopen(task: Task): Promise<void> {
-    await this.completions.clearTask(task.id);
+  /**
+   * Take a task out of History and make it active again. Brought back on the day it was ended, it
+   * carries on as if nothing happened. Later than that, a daily task's statistics start from
+   * today, so the days in between don't count as missed.
+   */
+  async bringBack(id: number, today: DayKey): Promise<void> {
+    const task = await this.tasks.get(id);
+    if (!task?.endedOn) return;
+    await this.tasks.bringBack(id, isRoutine(task) && task.endedOn < today ? today : task.startDay);
     await this.reminders.syncAll().catch(() => {});
+  }
+
+  /** Everything that was ended, the most recent first. */
+  async history(): Promise<EndedTask[]> {
+    return (await this.tasks.listEnded()).map(({ task, timesDone }) => {
+      const endedOn = task.endedOn as DayKey;
+      return { task, endedOn, timesDone, daysActive: Math.max(1, daysBetween(task.startDay, endedOn) + 1) };
+    });
   }
 
   /** First run: add starter categories. */

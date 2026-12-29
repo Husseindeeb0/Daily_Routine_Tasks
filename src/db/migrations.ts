@@ -76,7 +76,28 @@ export const MIGRATIONS: string[] = [
     PRIMARY KEY (day, domain)
   );
   `,
+  // 2: ending a task for good. Only adds columns; nothing existing is changed or removed.
+  `
+  ALTER TABLE tasks ADD COLUMN ended_on TEXT NULL;
+  ALTER TABLE tasks ADD COLUMN ended_at TEXT NULL;
+  CREATE INDEX IF NOT EXISTS idx_tasks_ended ON tasks(ended_at);
+  UPDATE tasks SET
+    ended_on = (SELECT MAX(c.day) FROM completions c WHERE c.task_id = tasks.id AND c.count >= tasks.target_count),
+    ended_at = (SELECT MAX(c.completed_at) FROM completions c WHERE c.task_id = tasks.id AND c.count >= tasks.target_count)
+  WHERE repeat_type = 'once' AND ended_on IS NULL;
+  `,
 ];
+
+/**
+ * Before version 1.2 a one-time task was finished by checking it. Those count as ended, so they
+ * show in History. Migration 2 does this for the phone's database; this is the same statement
+ * for a backup file made by an older version.
+ */
+export const END_FINISHED_ONE_TIME_SQL = `
+  UPDATE tasks SET
+    ended_on = (SELECT MAX(c.day) FROM completions c WHERE c.task_id = tasks.id AND c.count >= tasks.target_count),
+    ended_at = (SELECT MAX(c.completed_at) FROM completions c WHERE c.task_id = tasks.id AND c.count >= tasks.target_count)
+  WHERE repeat_type = 'once' AND ended_on IS NULL`;
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
 

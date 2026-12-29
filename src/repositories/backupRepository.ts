@@ -1,3 +1,4 @@
+import { END_FINISHED_ONE_TIME_SQL } from '../db/migrations';
 import type { Db, SqlValue } from '../db/types';
 
 /** Raw table dump/restore for backups. Table and column names are fixed here, never taken from input. */
@@ -6,6 +7,7 @@ const TABLES = {
   tasks: [
     'id', 'title', 'notes', 'icon', 'color', 'category_id', 'repeat_type', 'repeat_days', 'once_date',
     'target_count', 'reminder_time', 'archived', 'sort_order', 'start_day', 'created_at',
+    'ended_on', 'ended_at',
   ],
   completions: ['task_id', 'day', 'count', 'completed_at'],
   blocked_sites: [
@@ -53,6 +55,11 @@ export class BackupRepository {
           });
           await this.db.runAsync(sql, values);
         }
+      }
+      // A backup from before version 1.2 doesn't know about ending tasks.
+      const tasks = Array.isArray(dump.tasks) ? dump.tasks : [];
+      if (!tasks.some((row) => row && typeof row === 'object' && 'ended_on' in row)) {
+        await this.db.runAsync(END_FINISHED_ONE_TIME_SQL, []);
       }
     });
   }

@@ -10,8 +10,9 @@ export function toggleDay(mask: number, weekday: number): number {
 }
 
 /** Is the task scheduled on this day (ignoring whether it's done)? */
-export function isDueOn(task: Pick<Task, 'repeatType' | 'repeatDays' | 'onceDate' | 'startDay' | 'archived'>, day: DayKey): boolean {
+export function isDueOn(task: Pick<Task, 'repeatType' | 'repeatDays' | 'onceDate' | 'startDay' | 'archived'> & { endedOn?: DayKey | null }, day: DayKey): boolean {
   if (task.archived) return false;
+  if (task.endedOn && day > task.endedOn) return false;
   switch (task.repeatType) {
     case 'daily':
       return day >= task.startDay;
@@ -24,14 +25,14 @@ export function isDueOn(task: Pick<Task, 'repeatType' | 'repeatDays' | 'onceDate
   }
 }
 
-/** Daily routine tasks repeat (every day or on chosen weekdays); one-time tasks are done once. */
+/** Daily routine tasks repeat (every day or on chosen weekdays); long-term tasks stay until they're ended. */
 export function isRoutine(task: Pick<Task, 'repeatType'>): boolean {
   return task.repeatType !== 'once';
 }
 
 export function describeRepeat(task: Pick<Task, 'repeatType' | 'repeatDays' | 'onceDate'>): string {
   if (task.repeatType === 'daily') return 'Every day';
-  if (task.repeatType === 'once') return task.onceDate ? `Due ${prettyDay(task.onceDate)}` : 'One-time';
+  if (task.repeatType === 'once') return task.onceDate ? `Due ${prettyDay(task.onceDate)}` : 'Long-term';
   const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   if (task.repeatDays === 0b0111110) return 'Weekdays';
   if (task.repeatDays === 0b1000001) return 'Weekends';

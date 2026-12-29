@@ -82,9 +82,20 @@ export const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const WEEKDAY_LETTER = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+const MONTH_LONG = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
 export function prettyDay(key: DayKey): string {
   const d = parseDayKey(key);
   return `${WEEKDAY_SHORT[d.getDay()]}, ${MONTH_SHORT[d.getMonth()]} ${d.getDate()}`;
+}
+
+/** "December 2026" */
+export function monthTitle(key: DayKey): string {
+  const d = parseDayKey(key);
+  return `${MONTH_LONG[d.getMonth()]} ${d.getFullYear()}`;
 }
 
 /** "HH:MM" <-> minutes after midnight */

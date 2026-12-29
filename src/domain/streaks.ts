@@ -2,7 +2,7 @@ import { addDays, type DayKey, daysBetween } from './date';
 import { isDueOn } from './schedule';
 import type { Task } from './types';
 
-type StreakTask = Pick<Task, 'repeatType' | 'repeatDays' | 'onceDate' | 'startDay' | 'archived'>;
+type StreakTask = Pick<Task, 'repeatType' | 'repeatDays' | 'onceDate' | 'startDay' | 'archived'> & { endedOn?: DayKey | null };
 
 const MAX_LOOKBACK = 3650;
 
@@ -73,6 +73,7 @@ export interface DaySummary {
 
 /**
  * Per-day totals across tasks. `doneByTask` maps task id -> set of completed day keys.
+ * An ended task counts up to the day it was ended.
  * Archived tasks still count for the days they were active (we use their schedule as-is).
  */
 export function summarizeDays(
@@ -90,8 +91,10 @@ export function summarizeDays(
     for (const task of tasks) {
       const t = { ...task, archived: false };
       const isDone = doneByTask.get(task.id)?.has(day) ?? false;
-      // Routine stats cover repeating tasks only; one-time tasks are counted separately.
+      // Routine stats cover repeating tasks only; long-term tasks are counted separately.
       if (task.repeatType === 'once') continue;
+      // Ending a task isn't missing it: its last day only counts if it was done.
+      if (task.endedOn === day && !isDone) continue;
       if (isDueOn(t, day)) {
         due++;
         if (isDone) done++;

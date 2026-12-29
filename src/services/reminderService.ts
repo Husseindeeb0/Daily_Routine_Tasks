@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 
 import { addDays, dayKeyFor, type DayKey, parseDayKey } from '../domain/date';
+import { withEmoji } from '../domain/icons';
 import { isDueOn } from '../domain/schedule';
 import type { Task } from '../domain/types';
 import type { CompletionRepository } from '../repositories/completionRepository';
@@ -57,6 +58,7 @@ export async function ensureNotificationPermission(): Promise<boolean> {
 
 export class ReminderService implements ReminderPort {
   private syncing: Promise<void> | null = null;
+  private again = false;
 
   constructor(
     private tasks: TaskRepository,
@@ -65,9 +67,18 @@ export class ReminderService implements ReminderPort {
   ) {}
 
   async syncAll(): Promise<void> {
-    // Coalesce overlapping calls.
-    if (this.syncing) return this.syncing;
-    this.syncing = this.doSync().finally(() => {
+    // Coalesce overlapping calls. A change made while a sync is running needs one more pass,
+    // or a task that was just ended could keep a reminder.
+    if (this.syncing) {
+      this.again = true;
+      return this.syncing;
+    }
+    this.syncing = (async () => {
+      do {
+        this.again = false;
+        await this.doSync();
+      } while (this.again);
+    })().finally(() => {
       this.syncing = null;
     });
     return this.syncing;
@@ -89,13 +100,12 @@ export class ReminderService implements ReminderPort {
     const today = dayKeyFor(now, settings.dayStartHour);
     const todays = new Map((await this.completions.forDay(today)).map((c) => [c.taskId, c.count]));
     for (const task of tasks) {
-      // A one-time task reminds every day from its due date (or from today) until it's done.
-      if (task.repeatType === 'once' && (await this.completions.everDone(task.id, task.targetCount))) continue;
+      // A long-term task reminds every day from its due date (or from today) until it's ended.
       for (let i = 0; i < DAYS_AHEAD; i++) {
         const day = addDays(today, i);
         const due = task.repeatType === 'once' ? day >= (task.onceDate ?? today) : isDueOn(task, day);
         if (!due) continue;
-        if (day === today && (todays.get(task.id) ?? 0) >= task.targetCount) continue;
+        if (task.repeatType !== 'once' && day === today && (todays.get(task.id) ?? 0) >= task.targetCount) continue;
         await this.schedule(task, day, now);
       }
     }
@@ -107,10 +117,10 @@ export class ReminderService implements ReminderPort {
     await Notifications.scheduleNotificationAsync({
       identifier: identifier(task.id, day),
       content: {
-        title: `${task.icon} ${task.title}`,
+        title: withEmoji(task.icon, task.title),
         body:
           task.repeatType === 'once'
-            ? 'Still on your to-do list'
+            ? 'Still on your long-term list'
             : task.targetCount > 1
               ? `Time for your routine (${task.targetCount} times today)`
               : 'Time for your routine',
@@ -126,11 +136,6 @@ export class ReminderService implements ReminderPort {
 
   async onCompletionChanged(task: Task, day: DayKey, done: boolean): Promise<void> {
     if (!task.reminderTime) return;
-    if (task.repeatType === 'once') {
-      // Its reminders span several days; rebuild them all.
-      await this.syncAll();
-      return;
-    }
     if (done) {
       await Notifications.cancelScheduledNotificationAsync(identifier(task.id, day));
       return;
