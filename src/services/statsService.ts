@@ -25,8 +25,8 @@ export interface StatsOverview {
   totalCompletions: number;
   activeTasks: number;
   perTask: TaskStats[];
-  /** One-time tasks: still open, finished in the last 7 days, finished in all. */
-  oneTime: { open: number; done7: number; doneTotal: number };
+  /** Long-term tasks: still open, ended in the last 7 days, ended in all. */
+  longTerm: { open: number; done7: number; doneTotal: number };
 }
 
 function rateOf(days: DaySummary[], today: DayKey): number | null {
@@ -52,9 +52,9 @@ export class StatsService {
   ) {}
 
   async overview(today: DayKey): Promise<StatsOverview> {
-    const [allTasks, doneRows] = await Promise.all([this.tasks.list({ includeArchived: true }), this.completions.doneDays()]);
+    const [allTasks, doneRows] = await Promise.all([this.tasks.list({ includeArchived: true, includeEnded: true }), this.completions.doneDays()]);
     const routineIds = new Set(allTasks.filter((t) => t.repeatType !== 'once').map((t) => t.id));
-    // Times a daily-routine task was done; one-time tasks are counted in `oneTime`.
+    // Times a daily-routine task was done; long-term tasks are counted in `longTerm`.
     const total = doneRows.filter((r) => routineIds.has(r.taskId)).length;
     const doneByTask = new Map<number, Set<DayKey>>();
     for (const r of doneRows) {
@@ -72,7 +72,7 @@ export class StatsService {
 
     const last7 = summaries.slice(-7);
     const last30 = summaries.slice(-30);
-    const active = allTasks.filter((t) => !t.archived);
+    const active = allTasks.filter((t) => !t.archived && !t.endedOn);
 
     const perTask: TaskStats[] = active
       .filter((t) => t.repeatType !== 'once')
@@ -89,20 +89,19 @@ export class StatsService {
       });
 
     const weekAgo = addDays(today, -6);
-    const oneTime = { open: 0, done7: 0, doneTotal: 0 };
+    const longTerm = { open: 0, done7: 0, doneTotal: 0 };
     for (const t of allTasks) {
       if (t.repeatType !== 'once') continue;
-      const days = doneByTask.get(t.id);
-      if (days && days.size > 0) {
-        oneTime.doneTotal++;
-        if ([...days].some((d) => d >= weekAgo && d <= today)) oneTime.done7++;
+      if (t.endedOn) {
+        longTerm.doneTotal++;
+        if (t.endedOn >= weekAgo && t.endedOn <= today) longTerm.done7++;
       } else if (!t.archived) {
-        oneTime.open++;
+        longTerm.open++;
       }
     }
 
     return {
-      oneTime,
+      longTerm,
       today: summaries[summaries.length - 1],
       perfectStreak: streak.current,
       bestPerfectStreak: streak.best,

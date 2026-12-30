@@ -1,5 +1,7 @@
 /// <reference types="node" />
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeEach, describe, it } from 'node:test';
 
 import { migrate } from '../src/db/migrations';
@@ -10,6 +12,7 @@ import { BlockerService } from '../src/services/blockerService';
 import { noopReminders, type BlockerPort } from '../src/services/ports';
 import { StatsService } from '../src/services/statsService';
 import { TaskService } from '../src/services/taskService';
+import { resolveIcon, sameIcon, TASK_ICONS, withEmoji } from '../src/domain/icons';
 import type { TaskInput } from '../src/domain/types';
 import { createTestDb } from './nodeDb';
 
@@ -54,17 +57,17 @@ describe('daily reset', () => {
     assert.equal(o.totalCompletions, 1);
   });
 
-  it('statistics keep one-time tasks apart from the daily routine', async () => {
+  it('statistics keep long-term tasks apart from the daily routine', async () => {
     const routine = await tasks.create(base, '2026-12-12');
     const todo = await tasks.create({ ...base, title: 'Buy gift', repeatType: 'once' }, '2026-12-12');
     await tasks.create({ ...base, title: 'Renew card', repeatType: 'once' }, '2026-12-12');
     await tasks.tap((await tasks.get(routine))!, '2026-12-12');
-    await tasks.tap((await tasks.get(todo))!, '2026-12-12');
+    await tasks.end(todo, '2026-12-12');
     const o = await stats.overview('2026-12-12');
     assert.equal(o.activeTasks, 1);
     assert.equal(o.today.due, 1);
     assert.equal(o.today.done, 1);
-    assert.deepEqual(o.oneTime, { open: 1, done7: 1, doneTotal: 1 });
+    assert.deepEqual(o.longTerm, { open: 1, done7: 1, doneTotal: 1 });
   });
 
   it('counted tasks add up and start over after the target', async () => {
@@ -79,37 +82,16 @@ describe('daily reset', () => {
     assert.equal(await tasks.tap(task, '2026-12-12'), 0);
   });
 
-  it('one-time tasks show until done, then disappear', async () => {
+  it('a long-term task with a due date shows as upcoming, then overdue, until it is ended', async () => {
     const id = await tasks.create({ ...base, title: 'Pay bill', repeatType: 'once', onceDate: '2026-12-12' }, '2026-12-10');
     const early = await tasks.getToday('2026-12-11');
     assert.equal(early.length, 1);
     assert.equal(early[0].upcoming, true);
     assert.equal(early[0].overdue, false);
-    const overdue = await tasks.getToday('2026-12-13');
-    assert.equal(overdue[0].overdue, true);
-    await tasks.tap((await tasks.get(id))!, '2026-12-13');
-    assert.equal((await tasks.getToday('2026-12-13'))[0].done, true);
+    assert.equal((await tasks.getToday('2026-12-13'))[0].overdue, true);
+    await tasks.end(id, '2026-12-13');
+    assert.equal((await tasks.getToday('2026-12-13')).length, 0);
     assert.equal((await tasks.getToday('2026-12-14')).length, 0);
-  });
-
-  it('one-time tasks without a date stay on the list until done, and can be reopened', async () => {
-    const id = await tasks.create({ ...base, title: 'Call bank', repeatType: 'once', onceDate: null, repeatDays: 5, targetCount: 1 }, '2026-12-10');
-    const t = (await tasks.get(id))!;
-    assert.equal(t.onceDate, null);
-    assert.equal(t.repeatDays, 127);
-    for (const day of ['2026-12-10', '2026-12-20']) {
-      const items = await tasks.getToday(day);
-      assert.equal(items.length, 1);
-      assert.equal(items[0].upcoming, false);
-      assert.equal(items[0].overdue, false);
-    }
-    await tasks.tap(t, '2026-12-20');
-    assert.equal((await tasks.getToday('2026-12-21')).length, 0);
-    const finished = await tasks.finishedOneTime('2026-12-21');
-    assert.deepEqual(finished.map((f) => [f.task.title, f.doneOn]), [['Call bank', '2026-12-20']]);
-    await tasks.reopen(t);
-    assert.equal((await tasks.getToday('2026-12-21')).length, 1);
-    assert.equal((await tasks.finishedOneTime('2026-12-21')).length, 0);
   });
 
   it('a daily task never gets a due date', async () => {
@@ -142,7 +124,140 @@ describe('daily reset', () => {
   });
 });
 
+describe('ending a task', () => {
+  it('a long-term task stays for a week, is ended once, and never comes back', async () => {
+    const id = await tasks.create({ ...base, title: 'Finish the website', repeatType: 'once' }, '2026-12-22');
+    for (const day of ['2026-12-22', '2026-12-23', '2026-12-28']) {
+      const items = await tasks.getToday(day);
+      assert.deepEqual(items.map((i) => [i.task.title, i.done, i.overdue, i.upcoming]), [['Finish the website', false, false, false]]);
+    }
+    await tasks.end(id, '2026-12-28');
+    for (const day of ['2026-12-28', '2026-12-29', '2027-01-15']) assert.equal((await tasks.getToday(day)).length, 0);
+    assert.equal((await tasks.list(true)).length, 0);
+    const h = await tasks.history();
+    assert.deepEqual(h.map((e) => [e.task.title, e.endedOn, e.daysActive]), [['Finish the website', '2026-12-28', 7]]);
+  });
+
+  it('a daily task can be ended: it stops repeating and keeps its check marks', async () => {
+    const id = await tasks.create({ ...base, title: 'Exam revision' }, '2026-12-10');
+    const other = await tasks.create({ ...base, title: 'Walk' }, '2026-12-10');
+    for (const d of ['2026-12-10', '2026-12-11', '2026-12-12']) {
+      await tasks.tap((await tasks.get(id))!, d);
+      await tasks.tap((await tasks.get(other))!, d);
+    }
+    await tasks.end(id, '2026-12-13'); // ended on a day it wasn't checked
+    await tasks.tap((await tasks.get(other))!, '2026-12-13');
+    assert.deepEqual((await tasks.getToday('2026-12-14')).map((i) => i.task.title), ['Walk']);
+    const [e] = await tasks.history();
+    assert.deepEqual([e.task.title, e.endedOn, e.timesDone, e.daysActive], ['Exam revision', '2026-12-13', 3, 4]);
+
+    // Neither its last day nor the days after count as missed, and its old days still count.
+    const o = await stats.overview('2026-12-14');
+    assert.equal(o.perfectStreak, 4);
+    assert.equal(o.totalCompletions, 7);
+    assert.deepEqual(o.perTask.map((p) => p.task.title), ['Walk']);
+    assert.deepEqual(o.last84.slice(-5).map((d) => [d.due, d.done]), [[2, 2], [2, 2], [2, 2], [1, 1], [1, 0]]);
+  });
+
+  it('lists the most recently ended first, also within a day, and ending twice changes nothing', async () => {
+    const ids: number[] = [];
+    for (const title of ['A', 'B', 'C']) ids.push(await tasks.create({ ...base, title }, '2026-12-01'));
+    await tasks.end(ids[1], '2026-12-05', new Date('2026-12-05T10:00:00Z'));
+    await tasks.end(ids[0], '2026-12-05', new Date('2026-12-05T12:00:00Z'));
+    await tasks.end(ids[2], '2026-12-04', new Date('2026-12-04T12:00:00Z'));
+    await tasks.end(ids[2], '2026-12-20');
+    assert.deepEqual((await tasks.history()).map((e) => [e.task.title, e.endedOn]), [
+      ['A', '2026-12-05'],
+      ['B', '2026-12-05'],
+      ['C', '2026-12-04'],
+    ]);
+  });
+
+  it('brought back the same day, a daily task carries on with its streak', async () => {
+    const id = await tasks.create(base, '2026-12-10');
+    for (const d of ['2026-12-10', '2026-12-11', '2026-12-12']) await tasks.tap((await tasks.get(id))!, d);
+    await tasks.end(id, '2026-12-12');
+    await tasks.bringBack(id, '2026-12-12');
+    const [item] = await tasks.getToday('2026-12-12');
+    assert.equal(item.done, true);
+    assert.equal(item.streak, 3);
+    assert.equal((await tasks.history()).length, 0);
+  });
+
+  it('brought back later, the days in between do not count as missed', async () => {
+    const id = await tasks.create(base, '2026-12-10');
+    await tasks.tap((await tasks.get(id))!, '2026-12-10');
+    await tasks.end(id, '2026-12-10');
+    await tasks.bringBack(id, '2026-12-20');
+    await tasks.tap((await tasks.get(id))!, '2026-12-20');
+    const o = await stats.overview('2026-12-20');
+    assert.equal(o.rate30, 1);
+    assert.equal(o.totalCompletions, 2); // the old check mark is still there
+  });
+
+  it('a long-term task brought back is open again and keeps its first day', async () => {
+    const id = await tasks.create({ ...base, repeatType: 'once' }, '2026-12-10');
+    await tasks.end(id, '2026-12-12');
+    await tasks.bringBack(id, '2026-12-20');
+    assert.equal((await tasks.getToday('2026-12-20')).length, 1);
+    await tasks.end(id, '2026-12-21');
+    assert.equal((await tasks.history())[0].daysActive, 12);
+  });
+
+  it('editing an ended task leaves it ended, and an archived task can be ended', async () => {
+    const id = await tasks.create(base, '2026-12-10');
+    await tasks.setArchived(id, true);
+    await tasks.end(id, '2026-12-12');
+    await tasks.update(id, { ...base, title: 'Renamed' });
+    assert.deepEqual((await tasks.history()).map((e) => [e.task.title, e.endedOn]), [['Renamed', '2026-12-12']]);
+    assert.equal((await tasks.getToday('2026-12-13')).length, 0);
+    await tasks.bringBack(id, '2026-12-13');
+    assert.equal((await tasks.getToday('2026-12-13')).length, 1);
+  });
+});
+
+describe('icons', () => {
+  const glyphs = JSON.parse(
+    readFileSync(
+      join(__dirname, '..', 'node_modules/@expo/vector-icons/build/vendor/react-native-vector-icons/glyphmaps/MaterialCommunityIcons.json'),
+      'utf8',
+    ),
+  );
+  // The emoji versions 1.0 and 1.1 offered.
+  const OLD = '✅ 💧 🏃 🏋️ 🧘 🚶 🚴 🏊 🥗 🍎 💊 😴 📚 📖 ✍️ 📝 💻 🧠 🎯 🗣️ 🎸 🎨 📷 🧹 🧺 🍳 🛏️ 🪴 🐶 🙏 🕌 ☀️ 🌙 📞 💰 🦷'.split(' ');
+
+  it('every icon on offer, and every old emoji, has a drawn icon that exists', () => {
+    assert.equal(OLD.length, 36);
+    for (const value of [...TASK_ICONS, ...OLD]) {
+      const r = resolveIcon(value);
+      assert.ok(r.kind === 'glyph' && r.name in glyphs, value);
+    }
+    assert.equal(new Set(TASK_ICONS).size, TASK_ICONS.length);
+  });
+
+  it('an emoji typed by hand still shows as itself', () => {
+    assert.deepEqual(resolveIcon('🦄'), { kind: 'emoji', text: '🦄' });
+    assert.equal(withEmoji('🦄', 'Ride'), '🦄 Ride');
+    assert.equal(withEmoji('mci:run', 'Run'), 'Run');
+    assert.equal(sameIcon('🏃', 'mci:run'), true);
+  });
+});
+
 describe('backup', () => {
+  it('keeps ended and brought-back tasks as they are', async () => {
+    const r = createRepositories(db);
+    const ended = await tasks.create({ ...base, title: 'Ended', repeatType: 'once' }, '2026-12-10');
+    await tasks.end(ended, '2026-12-12');
+    // Has a check mark from when it was a daily task, but it's an open long-term task now.
+    const open = await tasks.create({ ...base, title: 'Open' }, '2026-12-10');
+    await tasks.tap((await tasks.get(open))!, '2026-12-10');
+    await tasks.update(open, { ...base, title: 'Open', repeatType: 'once' });
+    const json = await new BackupService(r.backup).exportJson();
+    await new BackupService(r.backup).importJson(json);
+    assert.deepEqual((await tasks.history()).map((e) => e.task.title), ['Ended']);
+    assert.deepEqual((await tasks.getToday('2026-12-13')).map((i) => i.task.title), ['Open']);
+  });
+
   it('round-trips everything', async () => {
     const r = createRepositories(db);
     const id = await tasks.create(base, '2026-12-12');

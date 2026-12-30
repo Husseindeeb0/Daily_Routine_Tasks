@@ -151,6 +151,6 @@ describe('one-time tasks', () => {
     assert.equal(isRoutine({ repeatType: 'once' }), false);
     assert.equal(isRoutine({ repeatType: 'daily' }), true);
     assert.equal(isRoutine({ repeatType: 'weekly' }), true);
-    assert.equal(describeRepeat({ repeatType: 'once', repeatDays: 127, onceDate: null }), 'One-time');
+    assert.equal(describeRepeat({ repeatType: 'once', repeatDays: 127, onceDate: null }), 'Long-term');
   });
 });

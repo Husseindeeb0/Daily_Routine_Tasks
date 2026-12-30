@@ -17,6 +17,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { WEEKDAY_LETTER } from '../domain/date';
 import { hasDay, toggleDay } from '../domain/schedule';
 import { Radius, Space, type Theme, useTheme } from '../constants/theme';
+import { Icon, type IconName } from './Icon';
 
 type Tone = 'primary' | 'secondary' | 'muted' | 'accent' | 'danger' | 'success';
 
@@ -96,8 +97,10 @@ export function Button({
   disabled,
   small,
   style,
+  icon,
 }: {
   title: string;
+  icon?: IconName;
   onPress: () => void;
   kind?: 'primary' | 'secondary' | 'danger' | 'ghost';
   disabled?: boolean;
@@ -118,11 +121,15 @@ export function Button({
           borderRadius: Radius.md,
           paddingVertical: small ? 8 : 13,
           paddingHorizontal: small ? 12 : 18,
+          flexDirection: 'row',
+          gap: 6,
           alignItems: 'center',
+          justifyContent: 'center',
           opacity: disabled ? 0.45 : pressed ? 0.8 : 1,
         },
         style,
       ]}>
+      {icon ? <Icon name={icon} size={small ? 16 : 20} color={fg} /> : null}
       <Text style={{ color: fg, fontWeight: '600', fontSize: small ? 14 : 16 }}>{title}</Text>
     </Pressable>
   );
@@ -192,16 +199,20 @@ export function ToggleRow({ label, hint, value, onChange }: { label: string; hin
   );
 }
 
-export function NavRow({ label, value, onPress, danger }: { label: string; value?: string; onPress: () => void; danger?: boolean }) {
+export function NavRow({ label, value, onPress, danger, icon }: { label: string; icon?: IconName; value?: string; onPress: () => void; danger?: boolean }) {
+  const t = useTheme();
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [styles.row, { opacity: pressed ? 0.6 : 1 }]}>
+      {icon ? (
+        <View style={{ marginRight: Space.md }}>
+          <Icon name={icon} size={22} color={danger ? t.danger : t.accent} />
+        </View>
+      ) : null}
       <T tone={danger ? 'danger' : 'primary'} style={{ flex: 1 }}>
         {label}
       </T>
       {value ? <T tone="muted">{value}</T> : null}
-      <T tone="muted" style={{ marginLeft: 6 }}>
-        ›
-      </T>
+      <Icon name="chevron-right" size={22} color={t.textMuted} />
     </Pressable>
   );
 }
@@ -269,10 +280,13 @@ export function ProgressBar({ value, color, height = 10 }: { value: number; colo
   );
 }
 
-export function EmptyState({ emoji, title, body, action }: { emoji: string; title: string; body?: string; action?: ReactNode }) {
+export function EmptyState({ icon, title, body, action }: { icon: IconName; title: string; body?: string; action?: ReactNode }) {
+  const t = useTheme();
   return (
     <View style={{ alignItems: 'center', paddingVertical: Space.xxl, paddingHorizontal: Space.lg }}>
-      <Text style={{ fontSize: 44, marginBottom: Space.md }}>{emoji}</Text>
+      <View style={{ width: 72, height: 72, borderRadius: 36, marginBottom: Space.md, alignItems: 'center', justifyContent: 'center', backgroundColor: t.accentSoft }}>
+        <Icon name={icon} size={36} color={t.accent} />
+      </View>
       <T size={18} weight="700" style={{ textAlign: 'center' }}>
         {title}
       </T>
@@ -287,6 +301,7 @@ export function EmptyState({ emoji, title, body, action }: { emoji: string; titl
 }
 
 export interface SheetAction {
+  icon?: IconName;
   label: string;
   onPress: () => void;
   danger?: boolean;
@@ -312,8 +327,9 @@ export function ActionSheet({ visible, title, actions, onClose }: { visible: boo
                 onClose();
                 a.onPress();
               }}
-              style={({ pressed }) => [styles.sheetItem, { backgroundColor: pressed ? t.cardAlt : 'transparent' }]}>
-              <T tone={a.danger ? 'danger' : 'primary'} size={16} weight="500" style={{ textAlign: 'center' }}>
+              style={({ pressed }) => [styles.sheetItem, styles.sheetAction, { backgroundColor: pressed ? t.cardAlt : 'transparent' }]}>
+              {a.icon ? <Icon name={a.icon} size={22} color={a.danger ? t.danger : t.textSecondary} /> : null}
+              <T tone={a.danger ? 'danger' : 'primary'} size={16} weight="500">
                 {a.label}
               </T>
             </Pressable>
@@ -329,12 +345,15 @@ export function ActionSheet({ visible, title, actions, onClose }: { visible: boo
   );
 }
 
-export function Stat({ label, value, sub, theme }: { label: string; value: string; sub?: string; theme?: Theme }) {
+export function Stat({ label, value, sub, theme, icon }: { label: string; icon?: ReactNode; value: string; sub?: string; theme?: Theme }) {
   return (
     <View style={{ flex: 1 }}>
-      <T size={24} weight="800" style={theme ? { color: theme.text } : undefined}>
-        {value}
-      </T>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+        {icon}
+        <T size={24} weight="800" style={theme ? { color: theme.text } : undefined}>
+          {value}
+        </T>
+      </View>
       <T tone="secondary" size={12} weight="600" style={{ marginTop: 2 }}>
         {label}
       </T>
@@ -360,4 +379,5 @@ const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
   sheet: { borderTopLeftRadius: Radius.xl, borderTopRightRadius: Radius.xl, padding: Space.lg, paddingBottom: Space.xxl },
   sheetItem: { paddingVertical: 15, borderRadius: Radius.md },
+  sheetAction: { flexDirection: 'row', alignItems: 'center', gap: Space.md, paddingHorizontal: Space.md },
 });

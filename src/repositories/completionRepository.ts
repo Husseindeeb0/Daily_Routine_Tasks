@@ -68,26 +68,12 @@ export class CompletionRepository {
     );
   }
 
-  /** Remove every check mark of one task (used to reopen a finished one-time task). */
-  async clearTask(taskId: number): Promise<void> {
-    await this.db.runAsync('DELETE FROM completions WHERE task_id = ?', [taskId]);
-  }
-
   async getCount(taskId: number, day: DayKey): Promise<number> {
     const row = await this.db.getFirstAsync<{ count: number }>(
       'SELECT count FROM completions WHERE task_id = ? AND day = ?',
       [taskId, day],
     );
     return row?.count ?? 0;
-  }
-
-  /** For one-off tasks: was it ever finished (on any day)? */
-  async everDone(taskId: number, target: number): Promise<boolean> {
-    const row = await this.db.getFirstAsync<{ n: number }>(
-      'SELECT COUNT(*) AS n FROM completions WHERE task_id = ? AND count >= ?',
-      [taskId, target],
-    );
-    return (row?.n ?? 0) > 0;
   }
 
   async totalDone(): Promise<number> {

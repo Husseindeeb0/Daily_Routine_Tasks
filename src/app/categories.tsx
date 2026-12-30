@@ -110,7 +110,7 @@ export default function CategoriesScreen() {
       </Card>
       {(data ?? []).length > 1 ? (
         <T tone="muted" size={12} style={{ marginTop: Space.sm }}>
-          Hold ≡ and drag to reorder. The order shows everywhere you pick a category.
+          Hold the dots and drag to reorder. The order shows everywhere you pick a category.
         </T>
       ) : null}
     </Screen>

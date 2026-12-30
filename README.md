@@ -9,21 +9,26 @@ Everything runs on the phone. There is no server and no account: the data lives 
 **Today**
 - Two kinds of task:
   - **Daily routine**: repeats every day or on chosen weekdays, and unchecks itself every new day.
-  - **One-time task**: a to-do that doesn't repeat. It can have a due date (it shows under "Coming up" until then, and as overdue after) or none. Once checked it moves to "Finished one-time tasks" in All tasks, where it can be reopened.
-- Today shows them in separate sections: Daily routine, To-do and Coming up. The progress card counts the daily routine.
+  - **Long-term task**: something you work on for days and finish once. It never resets and has no daily check mark: it stays on your list until you end it. It can have a due date (it shows under "Coming up" until then, and as overdue after) or none.
+- **End** any task, daily or long-term, with its flag button. It stops repeating, stops reminding, leaves your lists and moves to History.
+- Today shows them in separate sections: Daily routine, Long-term tasks and Coming up. The progress card counts the daily routine.
 - Tap to check. A task can be counted, like "Drink water ×8": each tap adds one.
 - At the start of a new day every task is unchecked automatically. Nothing is deleted: each day's check marks are stored separately, which is what the streaks and charts are built from.
 - If you stay up late, the new day can start at 1–5 AM instead of midnight (Settings).
-- Long-press a task to edit, mark done, undo one, uncheck for today, archive or delete.
-- Categories with colors, an icon or emoji and a color per task, notes, and filter chips.
-- Optional reminder per task at a time you choose (times show as AM/PM). A reminder doesn't ring if the task is already done; a one-time task is reminded every day until it's done.
-- Hold the ≡ grip on a task and drag it to reorder, on Today or in All tasks. Categories reorder the same way.
+- Long-press a task to end, edit, mark done, undo one, uncheck for today, archive or delete.
+- Categories with colors, a drawn icon (or your own emoji) and a color per task, notes, and filter chips.
+- Optional reminder per task at a time you choose (times show as AM/PM). A reminder doesn't ring if the task is already done; a long-term task is reminded every day until it's ended.
+- Hold the dots on a task and drag it to reorder, on Today or in All tasks. Categories reorder the same way.
 - A new category can be added right from the task editor, and every change shows at once.
 - Hide finished tasks, archive and restore.
 
+**History**
+- Every task you ended, newest first, by month: when it ended, how many days it took, and for daily tasks how often it was done. Filter by long-term or daily.
+- **Bring back** makes an ended task active again. Its old check marks are kept.
+
 **Stats**
 - Daily routine: today's progress, perfect-day streak and best streak, 7 and 30 day completion rates.
-- One-time to-dos: how many are open and how many were done in the last 7 days and in all.
+- Long-term tasks: how many are open and how many were ended in the last 7 days and in all.
 - This week's bars and a 12-week heatmap.
 - Per task: current and best streak, 30-day rate and total times done.
 
@@ -66,7 +71,7 @@ Installing a newer APK over the app updates it in place, and the tasks, history,
 - keeps the same package name (`com.husseindeeb.dailyroutine`),
 - is signed with the same key, pinned in `signing/` and checked by the workflow (see `signing/README.md`),
 - has a higher `android.versionCode` in `app.json` (raise it for every release),
-- only ever adds database migrations. A migration that has shipped is never edited, and `tests/upgrade.test.ts` checks that a database from version 1.0.0 comes through with every row intact.
+- only ever adds database migrations. A migration that has shipped is never edited, and `tests/upgrade.test.ts` checks that a database from version 1.0 or 1.1 comes through with every row intact.
 
 Don't uninstall the old app first: uninstalling deletes its data. Exporting a backup in Settings before an update is a good habit anyway.
 
@@ -76,7 +81,7 @@ The key is the standard Android debug key. That's fine for installing on your ow
 
 ```
 src/
-  app/            Screens (Expo Router). (tabs)/ holds Today, Stats, Focus and Settings.
+  app/            Screens (Expo Router). (tabs)/ holds Today, History, Stats, Focus and Settings.
   components/     Shared UI pieces, task row, charts.
   services/       App logic: daily reset, stats, reminders, blocker, backups.
   repositories/   The only code that talks SQL.
@@ -89,7 +94,7 @@ tests/            Node tests for domain logic, repositories and services.
 
 Screens call services, services call repositories, and only repositories run SQL. The domain folder has no imports from React Native or Expo, so it's tested directly in Node with the built-in `node:sqlite`.
 
-The daily reset needs no background job: a check mark is stored for a task and a day (`completions` table, keyed by task and date). "Done today" means there's a mark for today's date, so when the date changes the list is unchecked by itself. The app also refreshes the screen at the day boundary and when it comes back to the foreground.
+The daily reset needs no background job: a check mark is stored for a task and a day (`completions` table, keyed by task and date). "Done today" means there's a mark for today's date, so when the date changes the list is unchecked by itself. Ending a task sets `ended_on` and `ended_at` on it, and every active list leaves those tasks out. The app also refreshes the screen at the day boundary and when it comes back to the foreground.
 
 ## Develop
 

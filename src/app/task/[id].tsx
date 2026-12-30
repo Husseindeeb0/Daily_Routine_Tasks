@@ -3,9 +3,12 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 
+import { confirmEnd } from '@/components/confirmEnd';
+import { Icon, type IconName, TaskIcon } from '@/components/Icon';
 import { Button, Card, Chip, DayPicker, Field, Screen, SectionTitle, Segmented, T, ToggleRow } from '@/components/ui';
-import { Radius, Space, TASK_COLORS, TASK_ICONS, useTheme } from '@/constants/theme';
-import { formatDayKey, formatTimeOfDay, parseDayKey, prettyDay } from '@/domain/date';
+import { Radius, Space, TASK_COLORS, useTheme } from '@/constants/theme';
+import { type DayKey, formatDayKey, formatTimeOfDay, parseDayKey, prettyDay } from '@/domain/date';
+import { DEFAULT_ICON, resolveIcon, sameIcon, TASK_ICONS } from '@/domain/icons';
 import { ALL_DAYS_MASK, type TaskInput, WEEKDAYS_MASK } from '@/domain/types';
 import { notifyDataChanged, useData } from '@/hooks/dataBus';
 import { ensureNotificationPermission } from '@/services/reminderService';
@@ -15,7 +18,7 @@ import { ValidationError } from '@/services/taskService';
 const EMPTY: TaskInput = {
   title: '',
   notes: '',
-  icon: '✅',
+  icon: DEFAULT_ICON,
   color: TASK_COLORS[0],
   categoryId: null,
   repeatType: 'daily',
@@ -33,6 +36,7 @@ export default function TaskEditor() {
   const taskId = isNew ? null : Number(id);
   const { services, today } = useApp();
   const [form, setForm] = useState<TaskInput>(EMPTY);
+  const [endedOn, setEndedOn] = useState<DayKey | null>(null);
   const [loaded, setLoaded] = useState(isNew);
   const [picker, setPicker] = useState<'time' | 'date' | null>(null);
   const [customIcon, setCustomIcon] = useState('');
@@ -44,6 +48,7 @@ export default function TaskEditor() {
     if (taskId != null) {
       services.tasks.get(taskId).then((task) => {
         if (task) {
+          setEndedOn(task.endedOn);
           setForm({
             title: task.title,
             notes: task.notes,
@@ -130,8 +135,8 @@ export default function TaskEditor() {
       <Stack.Screen options={{ title: isNew ? 'New task' : 'Edit task' }} />
 
       <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: Space.lg }}>
-        <View style={{ width: 64, height: 64, borderRadius: 20, backgroundColor: `${form.color}22`, alignItems: 'center', justifyContent: 'center', marginRight: Space.md }}>
-          <Text style={{ fontSize: 32 }}>{form.icon}</Text>
+        <View style={{ marginRight: Space.md }}>
+          <TaskIcon icon={form.icon} color={form.color} size={64} />
         </View>
         <View style={{ flex: 1 }}>
           <Field
@@ -146,6 +151,25 @@ export default function TaskEditor() {
         </View>
       </View>
 
+      {endedOn && taskId != null ? (
+        <Card style={{ marginBottom: Space.sm }}>
+          <T weight="600">Ended {prettyDay(endedOn)}</T>
+          <T tone="secondary" size={13} style={{ marginTop: 2, marginBottom: Space.md }}>
+            This task is in your History. It doesn&apos;t repeat or remind you.
+          </T>
+          <Button
+            kind="secondary"
+            icon="undo-variant"
+            title="Bring it back"
+            onPress={async () => {
+              await services.tasks.bringBack(taskId, today);
+              notifyDataChanged();
+              router.back();
+            }}
+          />
+        </Card>
+      ) : null}
+
       <SectionTitle>Type</SectionTitle>
       <Segmented<'routine' | 'once'>
         value={oneTime ? 'once' : 'routine'}
@@ -154,14 +178,14 @@ export default function TaskEditor() {
           else if (oneTime) set('repeatType', 'daily');
         }}
         options={[
-          { value: 'routine', label: 'Daily routine' },
-          { value: 'once', label: 'One-time task' },
+          { value: 'routine', label: 'Daily' },
+          { value: 'once', label: 'Long-term' },
         ]}
       />
       <T tone="muted" size={13} style={{ marginTop: -Space.sm }}>
         {oneTime
-          ? 'Stays on your list until you check it, then it moves to finished tasks.'
-          : 'Repeats on its days and unchecks itself every new day.'}
+          ? 'Stays on your list for as many days as it takes. End it when it\'s finished, and it moves to History.'
+          : 'Repeats on its days and unchecks itself every new day, until you end it.'}
       </T>
 
       {oneTime ? (
@@ -210,7 +234,7 @@ export default function TaskEditor() {
           hint={
             form.reminderTime
               ? oneTime
-                ? `Every day at ${formatTimeOfDay(form.reminderTime)}${form.onceDate ? ` from ${prettyDay(form.onceDate)}` : ''} until it's done`
+                ? `Every day at ${formatTimeOfDay(form.reminderTime)}${form.onceDate ? ` from ${prettyDay(form.onceDate)}` : ''} until you end it`
                 : `Every scheduled day at ${formatTimeOfDay(form.reminderTime)}, unless it's already done`
               : 'No reminder'
           }
@@ -271,6 +295,7 @@ export default function TaskEditor() {
         {TASK_ICONS.map((ic) => (
           <Pressable
             key={ic}
+            accessibilityLabel={`Icon ${(resolveIcon(ic) as { name: string }).name.replace(/-/g, ' ')}`}
             onPress={() => set('icon', ic)}
             style={{
               width: 44,
@@ -279,16 +304,18 @@ export default function TaskEditor() {
               borderRadius: Radius.md,
               alignItems: 'center',
               justifyContent: 'center',
-              backgroundColor: form.icon === ic ? `${form.color}33` : t.cardAlt,
-              borderWidth: form.icon === ic ? 2 : 0,
-              borderColor: form.color,
+              backgroundColor: sameIcon(form.icon, ic) ? form.color : t.cardAlt,
             }}>
-            <Text style={{ fontSize: 22 }}>{ic}</Text>
+            <Icon
+              name={(resolveIcon(ic) as { name: string }).name as IconName}
+              size={24}
+              color={sameIcon(form.icon, ic) ? '#FFFFFF' : t.textSecondary}
+            />
           </Pressable>
         ))}
       </View>
       <Field
-        placeholder="Or type any emoji"
+        placeholder="Or type an emoji of your own"
         value={customIcon}
         onChangeText={(v) => {
           setCustomIcon(v);
@@ -323,17 +350,35 @@ export default function TaskEditor() {
       <Button title={isNew ? 'Add task' : 'Save changes'} onPress={save} />
       {!isNew && taskId != null ? (
         <View style={{ marginTop: Space.md, gap: Space.sm }}>
-          <Button
-            kind="secondary"
-            title={form.archived ? 'Restore from archive' : 'Archive (keeps history)'}
-            onPress={async () => {
-              await services.tasks.setArchived(taskId, !form.archived);
-              notifyDataChanged();
-              router.back();
-            }}
-          />
+          {endedOn ? null : (
+            <>
+              <Button
+                kind="secondary"
+                icon="flag-checkered"
+                title="End task (moves to History)"
+                onPress={() =>
+                  confirmEnd(form, async () => {
+                    await services.tasks.end(taskId, today);
+                    notifyDataChanged();
+                    router.back();
+                  })
+                }
+              />
+              <Button
+                kind="secondary"
+                icon="archive-outline"
+                title={form.archived ? 'Restore from archive' : 'Archive (pause it for now)'}
+                onPress={async () => {
+                  await services.tasks.setArchived(taskId, !form.archived);
+                  notifyDataChanged();
+                  router.back();
+                }}
+              />
+            </>
+          )}
           <Button
             kind="danger"
+            icon="trash-can-outline"
             title="Delete task"
             onPress={() =>
               Alert.alert('Delete task?', 'Its history will be removed too.', [

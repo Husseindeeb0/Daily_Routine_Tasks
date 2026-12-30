@@ -1,5 +1,6 @@
 import type { DayKey } from './date';
 
+/** 'once' is a long-term task: it never resets, and stays on the list until it's ended. */
 export type RepeatType = 'daily' | 'weekly' | 'once';
 
 export interface Category {
@@ -19,20 +20,24 @@ export interface Task {
   repeatType: RepeatType;
   /** Bitmask of weekdays for 'weekly' (bit 0 = Sunday ... bit 6 = Saturday). */
   repeatDays: number;
-  /** Optional due date for 'once' (one-time) tasks; null means no date. */
+  /** Optional due date for 'once' (long-term) tasks; null means no date. */
   onceDate: DayKey | null;
   /** How many times per day (e.g. 8 glasses of water). 1 = a plain checkbox. */
   targetCount: number;
   /** "HH:MM" or null */
   reminderTime: string | null;
   archived: boolean;
+  /** The day the task was ended for good (it then lives in History), or null while it's active. */
+  endedOn: DayKey | null;
+  /** The exact moment it was ended (ISO), used to sort History. */
+  endedAt: string | null;
   sortOrder: number;
   /** First day the task exists (stats never count days before it). */
   startDay: DayKey;
   createdAt: string;
 }
 
-export type TaskInput = Omit<Task, 'id' | 'sortOrder' | 'createdAt' | 'startDay' | 'archived'> & {
+export type TaskInput = Omit<Task, 'id' | 'sortOrder' | 'createdAt' | 'startDay' | 'archived' | 'endedOn' | 'endedAt'> & {
   archived?: boolean;
 };
 
@@ -47,11 +52,21 @@ export interface TodayItem {
   task: Task;
   count: number;
   done: boolean;
-  /** A one-time task whose due date has passed and isn't done. */
+  /** A long-term task whose due date has passed and isn't done. */
   overdue: boolean;
-  /** A one-time task due on a later day (shown under "Coming up", not counted today). */
+  /** A long-term task due on a later day (shown under "Coming up", not counted today). */
   upcoming: boolean;
   streak: number;
+}
+
+/** An ended task, as History shows it. */
+export interface EndedTask {
+  task: Task;
+  endedOn: DayKey;
+  /** Days from the task's first day to the day it was ended, both included. */
+  daysActive: number;
+  /** Days on which it was fully checked off. */
+  timesDone: number;
 }
 
 export type BlockMode = 'always' | 'schedule' | 'limit';
